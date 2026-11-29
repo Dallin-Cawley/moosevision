@@ -1,0 +1,174 @@
+# Paths -----------------------------------------------------------------------
+data_root: "/mnt/d/Moose/Moose Cameras"
+work_dir: "work"            # relative to the ml/ directory; all generated artifacts go here
+
+# Dataset layout --------------------------------------------------------------
+index:
+  # Filtered folders whose name matches one of these (case-insensitive) are only
+  # partially reviewed. Their images still count as "kept", but their absence
+  # from such a folder is NOT treated as evidence that a frame is empty.
+  unreliable_filter_patterns:
+    - "not really"
+    - "missing data"
+    - "filtered through"
+
+image:
+  # Stealth Cam burns a timestamp/temperature bar into the bottom ~84px of 1512.
+  # Strip it everywhere so no model can learn from the overlay.
+  info_bar_fraction: 0.06
+
+sequences:
+  # Frames from the same deployment closer together than this form one burst/event.
+  max_gap_seconds: 30
+
+# Detection ---------------------------------------------------------------------
+detector:
+  # onnx = MegaDetector via ONNX Runtime: GPU (DirectML) on Windows, CPU in WSL; same results as
+  # `megadetector` (PyTorch), 2x faster on CPU. Needs `moosevision onnx-export` once.
+  backend: onnx             # onnx | megadetector | owlv2 | pytorchwildlife (separate venv only)
+  megadetector_version: "MDV5A"            # `megadetector` package: MDV5A, MDV5B, a v1000 name, or a .pt path
+  pytorchwildlife_version: "MDV6-yolov9-c"
+  owlv2_model: "google/owlv2-base-patch16-ensemble"
+  conf_threshold: 0.2       # keep detections above this
+  device: "cpu"             # "cuda" once you have a GPU
+
+crops:
+  min_conf: 0.4             # detections used to build crops for labeling/training
+  pad_fraction: 0.15        # context padding around each box
+  max_side: 518             # saved crop size (DINOv2 native multiple of 14)
+  max_per_sequence: 3       # diversity: don't label 30 near-identical burst frames
+
+# Species (zero-shot, constrained to the list in each request) -------------------
+species:
+  backend: onnx             # onnx | open_clip (PyTorch)
+  model: "hf-hub:imageomics/bioclip"   # any open_clip model id works
+  # "{}" is filled with the candidate's taxonomy entry below (or its plain name if it has
+  # none). BioCLIP was trained on taxonomic text: on a browsing-deer crop, plain names
+  # gave "raccoon" 0.84 while taxonomic names gave "deer" 0.74.
+  prompt_templates:
+    - "a photo of {}."
+  taxonomy:
+    moose: "Animalia Chordata Mammalia Artiodactyla Cervidae Alces alces"
+    deer: "Animalia Chordata Mammalia Artiodactyla Cervidae Odocoileus"
+    mule deer: "Animalia Chordata Mammalia Artiodactyla Cervidae Odocoileus hemionus"
+    white-tailed deer: "Animalia Chordata Mammalia Artiodactyla Cervidae Odocoileus virginianus"
+    elk: "Animalia Chordata Mammalia Artiodactyla Cervidae Cervus canadensis"
+    cougar: "Animalia Chordata Mammalia Carnivora Felidae Puma concolor"
+    bobcat: "Animalia Chordata Mammalia Carnivora Felidae Lynx rufus"
+    dog: "Animalia Chordata Mammalia Carnivora Canidae Canis familiaris"
+    coyote: "Animalia Chordata Mammalia Carnivora Canidae Canis latrans"
+    gray wolf: "Animalia Chordata Mammalia Carnivora Canidae Canis lupus"
+    fox: "Animalia Chordata Mammalia Carnivora Canidae Vulpes vulpes"
+    red fox: "Animalia Chordata Mammalia Carnivora Canidae Vulpes vulpes"
+    black bear: "Animalia Chordata Mammalia Carnivora Ursidae Ursus americanus"
+    raccoon: "Animalia Chordata Mammalia Carnivora Procyonidae Procyon lotor"
+    rabbit: "Animalia Chordata Mammalia Lagomorpha Leporidae Sylvilagus"
+    snowshoe hare: "Animalia Chordata Mammalia Lagomorpha Leporidae Lepus americanus"
+    squirrel: "Animalia Chordata Mammalia Rodentia Sciuridae"
+    bird: "Animalia Chordata Aves"
+    turkey: "Animalia Chordata Aves Galliformes Phasianidae Meleagris gallopavo"
+    cow: "Animalia Chordata Mammalia Artiodactyla Bovidae Bos taurus"
+    domestic cow: "Animalia Chordata Mammalia Artiodactyla Bovidae Bos taurus"
+    horse: "Animalia Chordata Mammalia Perissodactyla Equidae Equus caballus"
+    human: "Animalia Chordata Mammalia Primates Hominidae Homo sapiens"
+  min_confidence: 0.35      # below this the answer is "unknown"
+  # Default candidate list when a request doesn't supply one. Edit for your region.
+  default_candidates:
+    - moose
+    - elk
+    - mule deer
+    - white-tailed deer
+    - black bear
+    - coyote
+    - gray wolf
+    - red fox
+    - snowshoe hare
+    - bird
+    - domestic cow
+    - human
+
+# Behavior ------------------------------------------------------------------------
+behavior:
+  # Visual rules for each class live in README.md. Keep "uncertain" as a real class.
+  classes:
+    - standing
+    - walking
+    - running
+    - browsing          # feeding on shrubs/trees, head at or above shoulder height
+    - grazing_drinking  # head down at ground or water level
+    - bedded
+    - grooming
+    - sparring_rutting
+    - nursing
+    - uncertain
+  backbone: "facebook/dinov2-base"
+  probe_C: 1.0
+  batch_size: 16
+
+# ONNX Runtime (detector.backend: onnx, species.backend: onnx) ---------------------
+# The same config works on Linux and Windows: engines ("providers") are tried in order and
+# skipped when not installed. The install script installs the right one for the machine:
+#   CUDA (NVIDIA) · MIGraphX/ROCm (AMD on Linux) · DirectML (any GPU on Windows) · CPU
+# `moosevision doctor` shows what is used. Models come from `moosevision onnx-export`.
+onnx:
+  dir: "work/onnx"
+  providers: [CUDAExecutionProvider, MIGraphXExecutionProvider, ROCMExecutionProvider, DmlExecutionProvider, CPUExecutionProvider]
+  # Which GPU:
+  #   auto   – DirectML: the GPU with the most dedicated video memory (the graphics card, not the
+  #            integrated GPU, which ONNX Runtime's own default picked: 30x slower); CUDA/ROCm: GPU 0
+  #   1      – a specific GPU number, as listed by `moosevision doctor`
+  #   "RTX"  – DirectML: the first GPU whose name contains this text
+  gpu: auto
+
+# Sorting into event folders (`moosevision sort`) ---------------------------------
+# Same event rules and folder tree as moose-identifier's SORTING_RULES.md; only the
+# labeler differs. Thresholds apply to stored raw model output, so changing them
+# needs no new model runs.
+sort:
+  animal_threshold: 0.4       # MegaDetector box confidence that counts as "an animal/person is there"
+  human_threshold: 0.6        # person-box confidence that names a human (weaker: an animal, human unsettled)
+  other_min_confidence: 0.5   # species probability to name deer/elk/cougar/dog (moose: top species suffices)
+  unsettled_min: 0.2          # below this an animal is ruled out; between this and the threshold it's unsettled
+  smooth_min_moose: 0.1       # p(moose) needed for smoothing to rescue a moose that isn't the top species
+  # Canids (dog, coyote, fox, gray wolf) are "wild_canid" unless p(dog) is above this: only a
+  # near-certain dog is called a dog (pets are domestic dogs).
+  dog_min_confidence: 0.9
+  # A box whose shorter side is under this fraction of the image (e.g. a sliver of back at the
+  # frame edge) still means "an animal is there" but is too small to name: it identifies nothing.
+  min_box_side: 0.06
+  # More species the classifier may pick. turkey is a label; coyote and fox (and gray wolf, if
+  # added) are labelled wild_canid; a box won by any other identifies nothing (the photo is
+  # "unidentified", like a raccoon in moose-identifier).
+  distractors:
+    - coyote
+    - fox
+    - black bear
+    - bobcat
+    - rabbit
+    - squirrel
+    - raccoon
+    - bird
+    - turkey
+    - cow
+    - horse
+  # Species that can't occur at these cameras, e.g. [cow, horse, black bear]: they can't be a
+  # box's top species, so a moose they outscored is still found. Thresholds keep the raw scores.
+  # Unlike distractors, changing this reuses the stored labels (no new model runs).
+  ignore_species: []
+  # Times are written exactly as the camera shows them (none): local wall-clock time, no zone.
+  # Give a zone (MDT, -06:00, ...) only if every camera kept that one fixed offset all year.
+  # Grouping and folder names always use the camera's own clock.
+  camera_tz: none
+  # Carry-over: an unidentified animal photo taken at most this many seconds after a moose photo
+  # is labelled moose too (never chains along a burst). 0 turns it off.
+  carry_moose_secs: 10
+  # Event consensus: in an event with at least this many moose photos and no other animal
+  # species, an unidentified animal photo is labelled moose too. 0 turns it off.
+  event_moose_min: 3
+
+# Splits: hold out whole sites so near-duplicate frames never leak across splits.
+splits:
+  val_sites: []             # e.g. [3, 12]; if both lists are empty, sites are hashed into folds
+  test_sites: []
+  val_fraction: 0.15
+  test_fraction: 0.15

@@ -1,0 +1,9 @@
+# Run the models in PyTorch instead of ONNX Runtime (WSL only), e.g. to compare results.
+# Photos labelled with this config are cached separately from ONNX-labelled ones.
+extends: default.yaml
+
+detector:
+  backend: megadetector
+
+species:
+  backend: open_clip
