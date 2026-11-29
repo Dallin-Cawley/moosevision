@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f6f4; --fg: #1d1d1b; --muted: #6b6b66; --line: #d8d8d2; --card: #fff; --raised: #fbfbf9;
+  --accent: #2f6f4f; --on: #2f6f4f; --on-fg: #fff; --box: #ffcc00; --warn: #a3471b; --warn-bg: #fbeee6;
+  --manual: #2f6f4f; --model: #6b6b66; --none: #a3471b; --sel: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #181816; --fg: #ecece6; --muted: #9a9a92; --line: #34342f; --card: #22221f; --raised: #2a2a26;
+    --accent: #7cc49b; --on: #3f8a63; --warn: #e48a5c; --warn-bg: #3a2519;
+    --manual: #7cc49b; --model: #9a9a92; --none: #e48a5c; --sel: #6ea0ff;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+code { font: 13px ui-monospace, monospace; }
+button, select, input { font: inherit; color: var(--fg); }
+button {
+  border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 6px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.on { background: var(--on); border-color: var(--on); color: var(--on-fg); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-fg); }
+@media (prefers-color-scheme: dark) { button.primary { color: #10231a; } }
+select, input[type=text], input[type=search] {
+  border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 7px;
+}
+kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--muted); }
+button.on kbd { color: inherit; border-color: currentColor; opacity: .8; }
+.hint { color: var(--muted); font-size: 13px; }
+.warn { color: var(--warn); }
+.empty { padding: 64px 24px; text-align: center; }
+.chip { display: inline-block; font-size: 12px; line-height: 18px; padding: 0 7px; border-radius: 9px; background: var(--raised); border: 1px solid var(--line); white-space: nowrap; }
+.chip.manual { border-color: var(--manual); color: var(--manual); }
+.chip.none { border-color: var(--none); color: var(--none); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1; }

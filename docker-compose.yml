@@ -1,0 +1,58 @@
+# moosevision in Docker. Configure in .env (copy .env.example).
+#
+# Review and correct labels in a browser (moose-review):
+#   docker compose up -d --build            # then open http://localhost:8765
+#   docker compose logs -f backend          # what it loaded
+#   docker compose down                     # stop
+#
+# Sort photos into event folders (runs the models, on the CPU):
+#   docker compose run --rm sort            # sort
+#   docker compose run --rm sort doctor     # check the setup
+#
+# Photos and output are mounted at the SAME paths inside the containers as on the host: the label
+# store and the event folders' links name photos by their full host path, so they work outside too.
+
+x-moosevision: &moosevision
+  build: ./moosevision-rs
+  image: moosevision:local
+  init: true                            # stop promptly on `docker compose down`
+  user: "${UID:-1000}:${GID:-1000}"     # files are written as you, not root
+  env_file:
+    - path: .env                        # every MOOSEVISION_* setting, shared by sort and review
+      required: false
+  volumes:
+    - ${PHOTOS_DIR:?Set PHOTOS_DIR in .env}:${PHOTOS_DIR}:ro
+    - ${OUTPUT_DIR:?Set OUTPUT_DIR in .env}:${OUTPUT_DIR}
+    - ${MODELS_DIR:?Set MODELS_DIR in .env}:/models:ro
+    - /etc/localtime:/etc/localtime:ro  # "labelled at" times in local time
+
+services:
+  # `moosevision serve`: the API behind moose-review. Never runs the models (only reads
+  # manifest.json from the models folder). Not published to the host.
+  backend:
+    <<: *moosevision
+    command: ["serve"]
+    environment:
+      MOOSEVISION_INPUT: ${PHOTOS_DIR}
+      MOOSEVISION_OUTPUT: ${OUTPUT_DIR}
+      MOOSEVISION_MODELS: /models
+      MOOSEVISION_LISTEN: 0.0.0.0:8080
+    restart: unless-stopped
+
+  # moose-review, the Vue app on nginx, which passes /api/ on to the backend.
+  frontend:
+    build: ./moose-review
+    image: moose-review:local
+    depends_on: [backend]
+    ports:
+      - "127.0.0.1:${PORT:-8765}:80"    # this machine only, not the network
+    restart: unless-stopped
+
+  # `moosevision sort` (and `doctor`): only started by `docker compose run`.
+  sort:
+    <<: *moosevision
+    profiles: [tools]
+    environment:
+      MOOSEVISION_INPUT: ${PHOTOS_DIR}
+      MOOSEVISION_OUTPUT: ${OUTPUT_DIR}
+      MOOSEVISION_MODELS: /models
