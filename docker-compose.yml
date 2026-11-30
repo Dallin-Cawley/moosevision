@@ -16,7 +16,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.intel-gpu.yml up -d --build
 #
 # The models (MegaDetector + BioCLIP as ONNX, about 900 MB) are made once, into MODELS_DIR
-# (default ./models), by the `models` service from moosevision-ml (a git submodule):
+# (default ./models), by the `models` service from moosevision-ml/:
 #   scripts/install-models.sh                        # or: docker compose --profile setup run --rm models
 #
 # Photos and output are mounted at the SAME paths inside the containers as on the host: the label

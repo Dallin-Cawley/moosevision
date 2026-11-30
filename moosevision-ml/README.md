@@ -97,7 +97,7 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/work/onnx:/models" -v moosevisio
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/work/onnx:/models" -v moosevision-cache:/cache moosevision-models --text-only
 ```
 
-From the moosevision repository (where this is a submodule), `scripts/install-models.sh` does this
+From the root of the moosevision repository (this is its `moosevision-ml/` folder), `scripts/install-models.sh` does this
 into its `MODELS_DIR`. `moosevision onnx-export --out DIR` writes somewhere other than `onnx.dir`.
 
 ## Workflow

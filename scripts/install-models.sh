@@ -35,10 +35,7 @@ mkdir -p "$MODELS_DIR" 2>/dev/null && [ -w "$MODELS_DIR" ] || {
 export MODELS_DIR
 echo "models folder: $MODELS_DIR"
 
-if [ ! -f moosevision-ml/pyproject.toml ]; then
-  echo "fetching moosevision-ml (git submodule)…"
-  git submodule update --init moosevision-ml
-fi
+[ -f moosevision-ml/pyproject.toml ] || { echo "error: moosevision-ml/ is missing: this isn't a full copy of the repository" >&2; exit 1; }
 
 if [ "$MODE" = docker ]; then
   command -v docker >/dev/null || { echo "error: Docker not found; use --local to install with Python instead" >&2; exit 1; }

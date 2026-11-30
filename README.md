@@ -6,7 +6,7 @@ Sort trail-camera photos by the animals in them, then check and correct the labe
 |---|---|
 | [`moosevision-rs/`](moosevision-rs) | `moosevision`, a single Rust program: `sort` labels photos with MegaDetector + BioCLIP and places them into event folders; `serve` is the API behind moose-review |
 | [`moose-review/`](moose-review) | the review app (Vue + Vite): every photo as a thumbnail, labelling by hand, re-sorting the folders from your labels, and exporting them with the labels as XMP keywords |
-| [`moosevision-ml/`](moosevision-ml) | git submodule: the Python research code (training, Label Studio export, the original sorter), and where the models come from |
+| [`moosevision-ml/`](moosevision-ml) | the Python research code (training, Label Studio export, the original sorter), and where the models come from |
 | `install.sh` | sets it all up and starts it (see below) |
 | `scripts/` | the steps on their own: `install-models.sh` (the models), `detect-gpu.sh` (the GPU) |
 | `docker-compose.yml` | runs it all; `docker-compose.intel-gpu.yml` adds an Intel GPU |
@@ -17,7 +17,7 @@ Sort trail-camera photos by the animals in them, then check and correct the labe
 Needs Docker (Engine with the Compose plugin) and git. On Linux:
 
 ```bash
-git clone --recurse-submodules git@git.championtourney.com:/timmy2654/moosevision.git
+git clone git@git.championtourney.com:/timmy2654/moosevision.git
 cd moosevision
 ./install.sh          # asks for your photos and output folders; or --photos DIR --output DIR
 ```

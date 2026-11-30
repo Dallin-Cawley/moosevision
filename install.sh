@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set moosevision up from scratch with Docker, and start it:
 #   1. checks Docker, Docker Compose and git
-#   2. fetches moosevision-ml (git submodule: where the models come from)
+#   2. checks moosevision-ml is here (where the models come from)
 #   3. writes .env: your photos and output folders, your user and group
 #   4. makes the folders it needs, as you (a folder Docker makes belongs to root)
 #   5. finds the GPU and sets the backend up for it (scripts/detect-gpu.sh)
@@ -50,9 +50,9 @@ docker info >/dev/null 2>&1 || fail "can't talk to Docker: is it running, and ar
 echo "docker $(docker version -f '{{.Server.Version}}'), $(docker compose version --short | sed 's/^/compose /')"
 
 # ------------------------------------------------------------------ 2
-step "2/7 Fetching moosevision-ml"
-git submodule update --init moosevision-ml
-echo "moosevision-ml at $(git -C moosevision-ml log -1 --format='%h %s')"
+step "2/7 Checking moosevision-ml"
+[ -f moosevision-ml/pyproject.toml ] || fail "moosevision-ml/ is missing: this isn't a full copy of the repository"
+echo "moosevision-ml: ok"
 
 # ------------------------------------------------------------------ 3
 step "3/7 Settings (.env)"
