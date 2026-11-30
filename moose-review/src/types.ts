@@ -137,6 +137,8 @@ export interface WorkspaceStatus {
   opening: Opening | null
   /** the latest sort: running, or how it ended */
   job: Job | null
+  /** where a run puts the models, e.g. "GPU: GPU via OpenVINO" (a run says if it falls back to the CPU) */
+  engine: { description: string; gpu: boolean }
   home: string | null
   db: string
 }

@@ -737,7 +737,13 @@ impl Server {
             p
         });
         let home = std::env::var_os("HOME").map(PathBuf::from);
+        // where a run would put the models (what's planned; a run says if it had to fall back)
+        let engine = match crate::gpu::plan(&self.base.engine.providers, &self.base.engine.gpu, &crate::gpu::list_adapters()) {
+            Ok(p) => json!({"description": p.description, "gpu": p.provider != crate::gpu::Provider::Cpu}),
+            Err(e) => json!({"description": format!("CPU ({e})"), "gpu": false}),
+        };
         Ok(json!({
+            "engine": engine,
             "workspaces": workspaces, "current": st.current.as_ref().map(|(id, _)| id), "opening": opening,
             "job": st.job.as_ref().map(Job::json),
             "home": home, "db": self.db_path,

@@ -11,8 +11,10 @@ const unlabelled = computed(() => store.photos.filter((p) => !p.model && p.sourc
 
 function onSort() {
   const n = unlabelled.value
+  const engine = store.ws?.engine
+  const where = engine ? (engine.gpu ? ` on the GPU (${engine.description})` : ' on the CPU, which is slow') : ''
   const what = n
-    ? `moosevision runs its models on the ${n.toLocaleString()} photo(s) without a result yet. That can take a long time on a CPU; you can stop it, and what's done is kept.`
+    ? `moosevision runs its models${where} on the ${n.toLocaleString()} photo(s) without a result yet. That can take a long time; you can stop it, and what's done is kept.`
     : 'Every photo has a result already, so no models run.'
   if (confirm(`${what} Then the photos are filed into event folders, with your labels winning over moosevision's.`)) startSort()
 }
