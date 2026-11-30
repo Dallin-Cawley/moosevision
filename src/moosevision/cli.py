@@ -199,11 +199,14 @@ def sort_cmd(
 def onnx_export(
     config: ConfigOpt = None,
     text_only: bool = typer.Option(False, "--text-only", help="only refresh species text embeddings (after adding species); keep the .onnx models"),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="folder to write the models to (default: onnx.dir from the config)"),
 ):
     """Export MegaDetector + BioCLIP to ONNX (run in WSL; needs PyTorch). Re-run after changing species names."""
     from .onnx.export import export_all, export_text_only
 
     cfg = load_config(config)
+    if out is not None:
+        cfg.onnx.dir = str(out.resolve())
     out = export_text_only(cfg) if text_only else export_all(cfg)
     for f in sorted(out.iterdir()):
         typer.echo(f"{f.stat().st_size / 1e6:8.1f} MB  {f}")

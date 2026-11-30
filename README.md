@@ -84,6 +84,22 @@ no GPU access: run on Windows for the GPU (see below).
 **Developers:** `pip install -e ".[cpu,train,dev]"` for the training tools, then `pytest`.
 
 
+## The models for the Rust moosevision (Docker)
+
+The Rust `moosevision` (sort and the review app) runs the models this project exports. To make them
+without installing Python or PyTorch, build the `Dockerfile` here: it installs CPU-only PyTorch,
+downloads the weights named in `configs/default.yaml`, and runs `moosevision onnx-export` into a
+mounted `/models` folder (manifest.json last, so a reader never sees half an export):
+
+```bash
+docker build -t moosevision-models .
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/work/onnx:/models" -v moosevision-cache:/cache moosevision-models
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/work/onnx:/models" -v moosevision-cache:/cache moosevision-models --text-only
+```
+
+From the moosevision repository (where this is a submodule), `scripts/install-models.sh` does this
+into its `MODELS_DIR`. `moosevision onnx-export --out DIR` writes somewhere other than `onnx.dir`.
+
 ## Workflow
 
 Each stage writes to `work/` and is resumable. Re-running one skips work that is already done.
