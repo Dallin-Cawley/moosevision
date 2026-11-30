@@ -3,7 +3,8 @@
 
 import type { Photo } from './types'
 
-export type SourceFilter = '' | 'manual' | 'corrected' | 'moosevision' | 'none'
+/** verified: a person confirmed or set the photo's labels; unverified: the model's labels, or none yet */
+export type StateFilter = '' | 'verified' | 'unverified'
 /** how the grid groups photos: by event folder within each site (the default), or by site only */
 export type Grouping = 'event' | 'site'
 
@@ -12,7 +13,7 @@ export interface Filters {
   site: string
   /** a label the photo has, or '' */
   label: string
-  source: SourceFilter
+  state: StateFilter
   /** only photos worth a look (see needsLook) */
   look: boolean
   /** only photos whose folders aren't up to date yet */
@@ -24,19 +25,19 @@ export interface Filters {
   group: Grouping
 }
 
-export const NO_FILTERS: Filters = { site: '', label: '', source: '', look: false, pending: false, folder: '', q: '', group: 'event' }
+export const NO_FILTERS: Filters = { site: '', label: '', state: '', look: false, pending: false, folder: '', q: '', group: 'event' }
 
 type Query = Record<string, unknown>
 
 const str = (v: unknown) => (typeof v === 'string' ? v : Array.isArray(v) && typeof v[0] === 'string' ? v[0] : '')
-const SOURCES: SourceFilter[] = ['', 'manual', 'corrected', 'moosevision', 'none']
+const STATES: StateFilter[] = ['', 'verified', 'unverified']
 
 export function fromQuery(q: Query): Filters {
-  const source = str(q.source) as SourceFilter
+  const state = str(q.state) as StateFilter
   return {
     site: str(q.site),
     label: str(q.label),
-    source: SOURCES.includes(source) ? source : '',
+    state: STATES.includes(state) ? state : '',
     look: str(q.look) === '1',
     pending: str(q.pending) === '1',
     folder: str(q.folder),
@@ -49,7 +50,7 @@ export function toQuery(f: Filters): Record<string, string> {
   const out: Record<string, string> = {}
   if (f.site) out.site = f.site
   if (f.label) out.label = f.label
-  if (f.source) out.source = f.source
+  if (f.state) out.state = f.state
   if (f.look) out.look = '1'
   if (f.pending) out.pending = '1'
   if (f.folder) out.folder = f.folder
@@ -60,38 +61,40 @@ export function toQuery(f: Filters): Record<string, string> {
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
 
-/** A person changed what moosevision said (not just confirmed it). */
+/** A person confirmed or set the photo's labels. */
+export const verified = (p: Photo): boolean => p.source === 'manual'
+
+/** Verified with labels other than the model suggested. */
 export function corrected(p: Photo): boolean {
-  return p.source === 'manual' && !(p.model && sameSet(p.model.labels, p.labels))
+  return verified(p) && !(p.model && sameSet(p.model.labels, p.labels))
 }
 
 /**
- * Where moosevision is likeliest to be wrong, among photos no one has labelled yet: it was
- * unsure, couldn't name the animal, added a label from other photos rather than seeing it here,
- * or has no result at all.
+ * Unverified photos whose labels are likeliest to be wrong: the model was unsure, couldn't name the
+ * animal, added a label from other photos rather than seeing it here, or has no result at all.
  */
 export function needsLook(p: Photo): boolean {
-  if (p.source === 'manual') return false
+  if (verified(p)) return false
   if (!p.model) return true
   return p.model.unsure || p.model.labels.includes('unidentified') || Object.keys(p.model.inferred).length > 0
 }
 
 /** Why a photo is worth a look, in words. */
 export function lookReason(p: Photo): string {
-  if (!p.model) return 'moosevision has no result for it'
-  if (p.model.labels.includes('unidentified')) return "moosevision saw an animal but couldn't name it"
+  if (!p.model) return 'no labels yet'
+  if (p.model.labels.includes('unidentified')) return "an animal was seen but couldn't be named"
   const rules = Object.entries(p.model.inferred)
   if (rules.length) {
     const how = { smoothed: 'from the neighbouring photo', carried: 'carried over from the moose photo just before', from_event: 'from the rest of its event' }
     return rules.map(([rule, labels]) => `${labels!.join(', ')} added ${how[rule as keyof typeof how]}`).join('; ')
   }
-  return 'moosevision was unsure'
+  return 'the labels are unsure'
 }
 
 export function matches(p: Photo, f: Filters): boolean {
   if (f.site && (p.site ?? '') !== f.site) return false
   if (f.label && !p.labels.includes(f.label)) return false
-  if (f.source === 'corrected' ? !corrected(p) : f.source && p.source !== f.source) return false
+  if (f.state && (f.state === 'verified') !== verified(p)) return false
   if (f.look && !needsLook(p)) return false
   if (f.pending && p.applied) return false
   if (f.folder && p.folder !== f.folder) return false
@@ -142,12 +145,13 @@ export function eventParts(folder: string): { start: string; animals: string[] }
 }
 
 /** How many photos each value of `key` would show, with the other filters as they are. */
-export function counts(photos: Photo[], f: Filters, key: 'site' | 'label' | 'folder'): Map<string, number> {
+export function counts(photos: Photo[], f: Filters, key: 'site' | 'label' | 'folder' | 'state'): Map<string, number> {
   const rest = { ...f, [key]: '' }
   const out = new Map<string, number>()
   for (const p of photos) {
     if (!matches(p, rest)) continue
-    const values = key === 'label' ? p.labels : [key === 'site' ? (p.site ?? '') : (p.folder ?? '')]
+    const values =
+      key === 'label' ? p.labels : [key === 'site' ? (p.site ?? '') : key === 'state' ? (verified(p) ? 'verified' : 'unverified') : (p.folder ?? '')]
     for (const v of values) if (v) out.set(v, (out.get(v) ?? 0) + 1)
   }
   return out

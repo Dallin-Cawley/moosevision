@@ -77,16 +77,15 @@ Every photo, by site and time, with its labels. A tile's tag says where its labe
 
 | Tag | |
 |---|---|
-| *(none)* | moosevision's labels, and nothing suggests they're wrong |
-| **look** | moosevision's labels, but worth checking (see below) |
-| **checked** | you kept moosevision's labels |
-| **corrected** | you changed them |
-| **no labels** | moosevision has no result for this photo |
+| *(none)* | unverified, and nothing suggests the labels are wrong |
+| **look** | unverified, and worth checking (see below) |
+| **verified** | a person confirmed or set its labels; they stay whatever re-sorts later |
+| **no labels** | no labels yet |
 
 An orange outline means the event folders don't reflect the photo's labels yet (see Apply).
 
-**Filters** (kept in the address, so a view survives a reload): site, label, who labelled it
-(moosevision only, you, you changing moosevision's labels, nobody), event folder, file name, plus:
+**Filters** (kept in the address, so a view survives a reload): site, label (the labels alone,
+verified or not), state (**unverified** or **verified**), event folder, file name, plus:
 
 - **needs a look**: photos you haven't labelled where moosevision is likeliest to be wrong. It was
   unsure or couldn't name the animal (`unidentified`), it added a label from other photos rather
@@ -112,7 +111,7 @@ Next and previous follow the photos page's filters and order.
 | `B` | hide or show the boxes |
 | `Esc` | back to the photos page, at this photo |
 
-Turn on "next skips photos labelled by hand" to work through only what's left.
+Turn on "next skips verified photos" to work through only what's left.
 
 **Labels of your own:** type a name under the labels and press Add. Names are lowercased, with
 spaces turned into `_`. They're kept in `labels.vocab.json` in the output folder. One that no photo
@@ -123,7 +122,7 @@ uses can be removed (×). An event with one of them is named after it after the 
 
 **Run moosevision** (in the header, with the number of photos that have no result yet) does what
 `moosevision sort` does, as a background job of the backend: the models label every photo without a
-result from the current models (a photo you labelled by hand is skipped: your labels win), then every
+result from the current models (a verified photo is skipped: its labels stay), then every
 photo is filed into event folders. A bar shows how far it's got and how long is left; **Stop** ends it
 early, keeping every photo labelled so far (the folders are left as they were). Labels can't be changed
 while it runs. When it's done, the workspace is read again, so new photos and results show up.

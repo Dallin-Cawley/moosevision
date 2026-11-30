@@ -48,8 +48,11 @@ describe('filters', () => {
     const ids = (q: Record<string, string>) => select(photos, fromQuery(q)).map((p) => p.id)
     expect(ids({})).toEqual([0, 1, 2, 3, 4, 5])
     expect(ids({ label: 'moose' })).toEqual([0, 2, 4])
-    expect(ids({ label: 'moose', source: 'moosevision' })).toEqual([0, 2])
-    expect(ids({ source: 'corrected' })).toEqual([3])
+    // the label filter is the labels alone, whoever gave them; the state filter is separate
+    expect(ids({ label: 'moose', state: 'unverified' })).toEqual([0, 2])
+    expect(ids({ label: 'moose', state: 'verified' })).toEqual([4])
+    expect(ids({ state: 'verified' })).toEqual([3, 4])
+    expect(ids({ state: 'unverified' })).toEqual([0, 1, 2, 5])
     expect(ids({ pending: '1' })).toEqual([3])
     expect(ids({ site: 'Site 2' })).toEqual([5])
     expect(ids({ folder: 'unsure' })).toEqual([1])
@@ -57,14 +60,15 @@ describe('filters', () => {
     expect(ids({ look: '1', site: 'Site 1' })).toEqual([1, 2])
   })
   it('round-trips through the URL and ignores junk', () => {
-    const f = { ...NO_FILTERS, site: 'Site 3', look: true, source: 'manual' as const }
+    const f = { ...NO_FILTERS, site: 'Site 3', look: true, state: 'verified' as const }
     expect(fromQuery(toQuery(f))).toEqual(f)
     expect(toQuery(NO_FILTERS)).toEqual({})
-    expect(fromQuery({ source: 'nonsense', look: 'yes' })).toEqual(NO_FILTERS)
+    expect(fromQuery({ state: 'nonsense', look: 'yes' })).toEqual(NO_FILTERS)
   })
   it('counts each choice with the other filters applied', () => {
-    const c = counts(photos, fromQuery({ source: 'moosevision' }), 'label')
+    const c = counts(photos, fromQuery({ state: 'unverified' }), 'label')
     expect([...c]).toEqual([['moose', 2], ['unidentified', 1]])
+    expect([...counts(photos, fromQuery({ label: 'moose' }), 'state')]).toEqual([['unverified', 2], ['verified', 1]])
   })
 })
 

@@ -51,7 +51,7 @@ export function notify(text: string, error = false, detail?: string[]) {
   store.notice = { text, error, detail }
 }
 
-/** Set a person's labels (`null`: back to moosevision's). Returns false if it failed (and says why). */
+/** Verify photos with these labels (`null`: unverify, back to the model's). Returns false if it failed (and says why). */
 export async function setLabels(ids: number[], labels: string[] | null): Promise<boolean> {
   if (!ids.length) return true
   try {
@@ -124,7 +124,7 @@ export async function exportAll(zip: boolean): Promise<void> {
 
 /** Custom labels no photo uses yet: only those can be removed. */
 export function unusedCustom(): Set<string> {
-  const used = new Set(store.photos.filter((p) => p.source === 'manual').flatMap((p) => p.labels))
+  const used = new Set(store.photos.filter((p) => p.source === 'manual').flatMap((p) => p.labels)) // verified photos
   return new Set((store.meta?.custom ?? []).filter((c) => !used.has(c)))
 }
 

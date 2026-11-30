@@ -62,7 +62,7 @@ async function save(labels = pick.value) {
   if (!photo.value || !labels.length) return
   if (await setLabels([props.id], order(labels, vocab.value))) next()
 }
-/** moosevision's labels are right: keep them as yours (and they stay, whatever re-sorts later). */
+/** The suggested labels are right: verify them (they then stay, whatever re-sorts later). */
 function accept() {
   if (photo.value?.model) save(photo.value.model.labels)
 }
@@ -149,8 +149,8 @@ watch(() => props.id, () => (imgError.value = false))
       <div class="card">
         <div class="row head">
           <strong class="grow">What is in the photo?</strong>
-          <span v-if="photo.source === 'manual'" class="chip manual">{{ corrected(photo) ? 'corrected by you' : 'checked by you' }}</span>
-          <span v-else-if="photo.source === 'moosevision'" class="chip">moosevision's labels</span>
+          <span v-if="photo.source === 'manual'" class="chip manual">verified</span>
+          <span v-else-if="photo.source === 'moosevision'" class="chip">unverified</span>
           <span v-else class="chip none">no labels yet</span>
         </div>
         <LabelPicker ref="picker" v-model="pick" show-keys />
@@ -158,21 +158,21 @@ watch(() => props.id, () => (imgError.value = false))
           <button class="primary grow" :disabled="!pick.length" @click="save()">
             {{ changed ? 'Save' : 'Keep' }} &amp; next <kbd>Enter</kbd>
           </button>
-          <button :disabled="photo.source !== 'manual'" title="Drop your labels: moosevision's count again" @click="revert">
-            Undo mine <kbd>Del</kbd>
+          <button :disabled="photo.source !== 'manual'" title="Back to the model's suggested labels" @click="revert">
+            Unverify <kbd>Del</kbd>
           </button>
         </div>
-        <label class="hint skip"><input v-model="skipDone" type="checkbox" /> next skips photos labelled by hand</label>
+        <label class="hint skip"><input v-model="skipDone" type="checkbox" /> next skips verified photos</label>
       </div>
 
       <div v-if="photo.model" class="card said">
         <div class="row">
           <span class="grow">
-            moosevision said <strong>{{ photo.model.labels.join(', ') }}</strong>
+            Suggested <strong>{{ photo.model.labels.join(', ') }}</strong>
             <span v-if="photo.model.unsure" class="chip">unsure</span>
           </span>
-          <button :disabled="photo.source === 'manual' && !corrected(photo)" title="moosevision is right: keep its labels as yours" @click="accept">
-            Accept <kbd>A</kbd>
+          <button :disabled="photo.source === 'manual' && !corrected(photo)" title="The suggestion is right: verify it" @click="accept">
+            Verify these <kbd>A</kbd>
           </button>
         </div>
         <ul v-if="Object.keys(photo.model.inferred).length" class="hint">
@@ -180,15 +180,15 @@ watch(() => props.id, () => (imgError.value = false))
         </ul>
         <p v-if="needsLook(photo)" class="hint warn">Worth a look: {{ lookReason(photo) }}.</p>
         <p class="hint">
-          {{ photo.model.boxes.length ? `${photo.model.boxes.length} box(es) drawn; dashed ones are below the animal threshold.` : 'No boxes: moosevision found nothing.' }}
+          {{ photo.model.boxes.length ? `${photo.model.boxes.length} box(es) drawn; dashed ones are below the animal threshold.` : 'No boxes: nothing was found.' }}
           <kbd>B</kbd> {{ showBoxes ? 'hides' : 'shows' }} them.
         </p>
       </div>
-      <div v-else class="card hint">moosevision has no result for this photo{{ photo.source === 'manual' ? '' : ': only your labels will count' }}.</div>
+      <div v-else class="card hint">No suggested labels for this photo{{ photo.source === 'manual' ? '' : ': pick its labels above' }}.</div>
 
       <p class="hint keys">
         <kbd>1</kbd>–<kbd>0</kbd> toggle labels (<code>unidentified</code> and <code>no_animal</code> stand alone) · <kbd>Enter</kbd> save &amp; next ·
-        <kbd>A</kbd> accept moosevision's · <kbd>Del</kbd> undo yours · <kbd>←</kbd> <kbd>→</kbd> move · <kbd>Esc</kbd> grid. Labels are saved at once;
+        <kbd>A</kbd> verify the suggestion · <kbd>Del</kbd> unverify · <kbd>←</kbd> <kbd>→</kbd> move · <kbd>Esc</kbd> grid. Labels are saved at once;
         <strong>Apply to folders</strong> re-sorts the event folders.
       </p>
     </aside>

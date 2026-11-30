@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { verified } from '../filters'
 import { applyToFolders, currentWorkspace, exportAll, startSort, store } from '../store'
 
 const zip = ref(false)
@@ -7,7 +8,7 @@ const meta = computed(() => store.meta)
 const workspace = computed(() => currentWorkspace())
 const sorting = computed(() => !!store.ws?.job?.running)
 /** photos without a result from the current models: the ones a sort runs the models on */
-const unlabelled = computed(() => store.photos.filter((p) => !p.model && p.source !== 'manual').length)
+const unlabelled = computed(() => store.photos.filter((p) => !p.model && !verified(p)).length)
 
 function onSort() {
   const n = unlabelled.value
@@ -16,7 +17,7 @@ function onSort() {
   const what = n
     ? `moosevision runs its models${where} on the ${n.toLocaleString()} photo(s) without a result yet. That can take a long time; you can stop it, and what's done is kept.`
     : 'Every photo has a result already, so no models run.'
-  if (confirm(`${what} Then the photos are filed into event folders, with your labels winning over moosevision's.`)) startSort()
+  if (confirm(`${what} Verified photos keep their labels. Then the photos are filed into event folders.`)) startSort()
 }
 const done = computed(() => (meta.value && meta.value.total ? (100 * meta.value.manual) / meta.value.total : 0))
 
@@ -35,8 +36,8 @@ function onExport() {
       {{ workspace ? workspace.name : 'Pick a workspace' }} <span aria-hidden="true">▾</span>
     </RouterLink>
     <template v-if="meta">
-      <div class="progress" :title="`${meta.manual} of ${meta.total} photos labelled by hand`">
-        <span class="hint">{{ meta.manual }} / {{ meta.total }} labelled by hand</span>
+      <div class="progress" :title="`${meta.manual} of ${meta.total} photos verified`">
+        <span class="hint">{{ meta.manual }} / {{ meta.total }} verified</span>
         <div class="track"><div :style="{ width: done + '%' }" /></div>
       </div>
       <span class="grow" />

@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { thumbUrl } from '../api'
 import LabelPicker from '../components/LabelPicker.vue'
-import { arrange, counts, corrected, eventParts, fromQuery, groupKey, lookReason, needsLook, NO_FILTERS, toQuery, UNSURE, type Filters } from '../filters'
+import { arrange, counts, eventParts, fromQuery, groupKey, lookReason, needsLook, NO_FILTERS, toQuery, UNSURE, verified, type Filters } from '../filters'
 import { setLabels, store } from '../store'
 import type { Photo } from '../types'
 
@@ -87,6 +87,7 @@ const vocabOrder = (m: Map<string, number>) => {
 }
 const siteOptions = computed(() => [...counts(store.photos, filters.value, 'site')])
 const labelOptions = computed(() => vocabOrder(counts(store.photos, filters.value, 'label')))
+const stateCount = computed(() => counts(store.photos, filters.value, 'state'))
 const folderOptions = computed(() => [...counts(store.photos, filters.value, 'folder')].sort((a, b) => a[0].localeCompare(b[0])))
 const withCurrent = (opts: [string, number][], current: string) => (current && !opts.some(([v]) => v === current) ? [[current, 0] as [string, number], ...opts] : opts)
 
@@ -139,7 +140,7 @@ function clearSelection() {
 
 async function bulk(labels: string[] | null) {
   const ids = [...selected.value]
-  if (labels === null && !confirm(`Drop your labels on ${ids.length} photo(s), so moosevision's count again?`)) return
+  if (labels === null && !confirm(`Unverify ${ids.length} photo(s)? They go back to the model's suggested labels.`)) return
   if (await setLabels(ids, labels)) clearSelection()
 }
 
@@ -176,10 +177,10 @@ onBeforeUnmount(() => {
 })
 
 const badge = (p: Photo) =>
-  p.source === 'manual'
-    ? { text: corrected(p) ? 'corrected' : 'checked', cls: 'manual', title: 'Labelled by hand' }
+  verified(p)
+    ? { text: 'verified', cls: 'manual', title: 'Labels verified' }
     : p.source === 'none'
-      ? { text: 'no labels', cls: 'none', title: 'moosevision has no result for this photo' }
+      ? { text: 'no labels', cls: 'none', title: 'No labels yet' }
       : needsLook(p)
         ? { text: 'look', cls: 'look', title: lookReason(p) }
         : null
@@ -204,13 +205,11 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
       </select>
     </label>
     <label>
-      Labelled by
-      <select :value="filters.source" @change="set({ source: ($event.target as HTMLSelectElement).value as Filters['source'] })">
-        <option value="">anyone</option>
-        <option value="moosevision">moosevision only (not checked yet)</option>
-        <option value="manual">you (checked or corrected)</option>
-        <option value="corrected">you, changing moosevision's labels</option>
-        <option value="none">nobody (no labels)</option>
+      State
+      <select :value="filters.state" @change="set({ state: ($event.target as HTMLSelectElement).value as Filters['state'] })">
+        <option value="">any</option>
+        <option value="unverified">unverified ({{ stateCount.get('unverified') ?? 0 }})</option>
+        <option value="verified">verified ({{ stateCount.get('verified') ?? 0 }})</option>
       </select>
     </label>
     <label>
@@ -220,7 +219,7 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
         <option v-for="[f, n] in withCurrent(folderOptions, filters.folder)" :key="f" :value="f">{{ f }} ({{ n }})</option>
       </select>
     </label>
-    <label class="check" title="Not yet labelled by hand, and moosevision was unsure, couldn't name the animal, or took a label from other photos">
+    <label class="check" title="Unverified, and the labels are unsure, name no animal, were taken from other photos, or are missing">
       <input type="checkbox" :checked="filters.look" @change="set({ look: ($event.target as HTMLInputElement).checked })" />
       needs a look
     </label>
@@ -269,7 +268,7 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
         </template>
         <template v-else-if="g.folder === UNSURE">
           <strong>Unsure</strong>
-          <span class="hint">moosevision saw an animal but couldn't name it · <code>{{ UNSURE }}/</code></span>
+          <span class="hint">an animal, not named · <code>{{ UNSURE }}/</code></span>
         </template>
         <template v-else>
           <strong>Not in an event folder</strong>
@@ -296,7 +295,7 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
         <span v-if="badge(p)" class="badge" :class="badge(p)!.cls" :title="badge(p)!.title">{{ badge(p)!.text }}</span>
         <span class="tick" aria-hidden="true">{{ selected.has(p.id) ? '✓' : '' }}</span>
         <span class="labels">
-          <span v-for="l in p.labels" :key="l" class="chip" :class="{ manual: p.source === 'manual' }">{{ l }}</span>
+          <span v-for="l in p.labels" :key="l" class="chip" :class="{ manual: verified(p) }">{{ l }}</span>
         </span>
         <span class="caption"><span>{{ file(p) }}</span><span>{{ time(p).slice(5, 16) }}</span></span>
       </button>
@@ -320,7 +319,7 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
       <button class="primary" :disabled="!bulkPick.length" @click="bulk(bulkPick)">
         Label {{ selected.size }} photo{{ selected.size === 1 ? '' : 's' }}: {{ bulkPick.join(', ') || '…' }}
       </button>
-      <button @click="bulk(null)">Back to moosevision's labels</button>
+      <button title="Back to the model's suggested labels" @click="bulk(null)">Unverify</button>
     </div>
   </aside>
 </template>
