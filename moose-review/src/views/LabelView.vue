@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { imageUrl } from '../api'
 import LabelPicker from '../components/LabelPicker.vue'
-import { corrected, fromQuery, lookReason, needsLook, select, toQuery } from '../filters'
+import { arrange, corrected, fromQuery, lookReason, needsLook, toQuery } from '../filters'
 import { labelForKey, order } from '../labels'
 import { setLabels, store } from '../store'
 import type { Photo } from '../types'
@@ -19,7 +19,7 @@ const filters = computed(() => fromQuery(route.query))
 // the moment you label it. It's rebuilt when the filters change.
 const queue = ref<number[]>([])
 function rebuild() {
-  queue.value = select(store.photos, filters.value).map((p) => p.id)
+  queue.value = arrange(store.photos, filters.value).map((p) => p.id)
 }
 // keyed on the filters' text: moving to the next photo makes a new (but equal) query object
 watch(() => JSON.stringify(toQuery(filters.value)), rebuild, { immediate: true })

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-// Every photo as a thumbnail, filtered. Click one to label it; Ctrl/⌘- or Shift-click to select
-// several and label them together.
+// Every photo as a thumbnail, filtered, by site and (unless grouped by site only) by the event folder
+// its labels put it in. Click one to label it; Ctrl/⌘- or Shift-click to select several and label
+// them together, or select a whole event from its heading.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { thumbUrl } from '../api'
 import LabelPicker from '../components/LabelPicker.vue'
-import { counts, corrected, fromQuery, lookReason, needsLook, NO_FILTERS, select, toQuery, type Filters } from '../filters'
+import { arrange, counts, corrected, eventParts, fromQuery, groupKey, lookReason, needsLook, NO_FILTERS, toQuery, UNSURE, type Filters } from '../filters'
 import { setLabels, store } from '../store'
 import type { Photo } from '../types'
 
@@ -18,7 +19,7 @@ function set(patch: Partial<Filters>) {
 }
 const active = computed(() => Object.keys(toQuery(filters.value)).length > 0)
 
-const shown = computed(() => select(store.photos, filters.value))
+const shown = computed(() => arrange(store.photos, filters.value))
 
 // A workspace can hold hundreds of thousands of photos: tiles are drawn a batch at a time, more as
 // you scroll down. Filters, counts and selection still cover every photo shown.
@@ -31,15 +32,46 @@ const siteTotals = computed(() => {
   for (const p of shown.value) n.set(p.site ?? 'Photos', (n.get(p.site ?? 'Photos') ?? 0) + 1)
   return n
 })
+/** Every group among all the photos shown (not only those drawn yet): for its heading and Select. */
+interface GroupInfo {
+  ids: number[]
+  first: string | null
+  last: string | null
+  /** photos whose folders don't match their labels yet (see Apply) */
+  pending: number
+}
+const groupInfo = computed(() => {
+  const by = filters.value.group
+  const out = new Map<string, GroupInfo>()
+  for (const p of shown.value) {
+    const k = groupKey(p, by)
+    let g = out.get(k)
+    if (!g) out.set(k, (g = { ids: [], first: null, last: null, pending: 0 }))
+    g.ids.push(p.id)
+    if (!p.applied) g.pending++
+    if (p.taken) {
+      if (!g.first || p.taken < g.first) g.first = p.taken
+      if (!g.last || p.taken > g.last) g.last = p.taken
+    }
+  }
+  return out
+})
+/** The drawn photos in runs: a site heading where the site changes, and (by event) one per folder. */
 const groups = computed(() => {
-  const out: { site: string; photos: Photo[] }[] = []
+  const by = filters.value.group
+  const out: { key: string; site: string; newSite: boolean; folder: string | null; photos: Photo[] }[] = []
   for (const p of drawn.value) {
-    const site = p.site ?? 'Photos'
-    if (out.at(-1)?.site !== site) out.push({ site, photos: [] })
+    const key = groupKey(p, by)
+    if (out.at(-1)?.key !== key) {
+      const site = p.site ?? 'Photos'
+      out.push({ key, site, newSite: out.at(-1)?.site !== site, folder: by === 'event' ? (p.folder ?? '') : null, photos: [] })
+    }
     out.at(-1)!.photos.push(p)
   }
   return out
 })
+const clock = (t: string | null) => (t ? t.slice(11, 16) : '')
+const day = (t: string | null) => (t ? t.slice(0, 10) : '')
 const more = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | undefined
 watch(more, (el, old) => {
@@ -88,6 +120,12 @@ function onTile(e: MouseEvent, p: Photo) {
     return
   }
   open(p)
+}
+
+function selectGroup(key: string) {
+  const next = new Set(selected.value)
+  for (const id of groupInfo.value.get(key)?.ids ?? []) next.add(id)
+  selected.value = next
 }
 
 function selectAll() {
@@ -190,6 +228,13 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
       <input type="checkbox" :checked="filters.pending" @change="set({ pending: ($event.target as HTMLInputElement).checked })" />
       not applied
     </label>
+    <label>
+      Group by
+      <select :value="filters.group" @change="set({ group: ($event.target as HTMLSelectElement).value as Filters['group'] })">
+        <option value="event">event folder</option>
+        <option value="site">site only</option>
+      </select>
+    </label>
     <input
       type="search"
       placeholder="file name…"
@@ -203,10 +248,41 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
   </section>
 
   <p v-if="!shown.length" class="empty hint">No photos match these filters.</p>
-
-  <section v-for="g in groups" :key="g.site" class="group">
-    <h2 v-if="groups.length > 1 || g.site !== 'Photos'">{{ g.site }} <span class="hint">{{ siteTotals.get(g.site) }}</span></h2>
-    <div class="grid">
+  <template v-for="g in groups" :key="g.key">
+    <h2 v-if="g.newSite && (siteTotals.size > 1 || g.site !== 'Photos')" class="site">
+      {{ g.site }} <span class="hint">{{ siteTotals.get(g.site) }}</span>
+    </h2>
+    <section class="group">
+      <header v-if="g.folder !== null" class="event">
+        <template v-if="eventParts(g.folder)">
+          <strong>{{ eventParts(g.folder)!.start.slice(0, 16) }}</strong>
+          <span v-if="day(groupInfo.get(g.key)?.last ?? null) !== day(groupInfo.get(g.key)?.first ?? null)" class="hint">
+            – {{ day(groupInfo.get(g.key)?.last ?? null) }} {{ clock(groupInfo.get(g.key)?.last ?? null) }}
+          </span>
+          <span v-else-if="clock(groupInfo.get(g.key)?.last ?? null) !== eventParts(g.folder)!.start.slice(11, 16)" class="hint">
+            – {{ clock(groupInfo.get(g.key)?.last ?? null) }}
+          </span>
+          <span class="labels">
+            <span v-for="a in eventParts(g.folder)!.animals" :key="a" class="chip">{{ a }}</span>
+          </span>
+          <code class="hint folder" :title="`The event folder: ${store.meta?.out ?? ''}/${g.site !== 'Photos' && store.meta?.sites.length && store.meta.sites.length > 1 ? g.site + '/' : ''}${g.folder}`">{{ g.folder }}/</code>
+        </template>
+        <template v-else-if="g.folder === UNSURE">
+          <strong>Unsure</strong>
+          <span class="hint">moosevision saw an animal but couldn't name it · <code>{{ UNSURE }}/</code></span>
+        </template>
+        <template v-else>
+          <strong>Not in an event folder</strong>
+          <span class="hint">no animal, no labels yet, or no capture time</span>
+        </template>
+        <span class="grow" />
+        <span v-if="groupInfo.get(g.key)?.pending" class="hint warn" title="Their labels file them here; Apply to folders moves them">
+          {{ groupInfo.get(g.key)!.pending }} not applied
+        </span>
+        <span class="hint">{{ groupInfo.get(g.key)?.ids.length }} photo{{ groupInfo.get(g.key)?.ids.length === 1 ? '' : 's' }}</span>
+        <button class="small" title="Select this group's photos, to label them together" @click="selectGroup(g.key)">Select</button>
+      </header>
+      <div class="grid">
       <button
         v-for="p in g.photos"
         :id="`p${p.id}`"
@@ -224,8 +300,9 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
         </span>
         <span class="caption"><span>{{ file(p) }}</span><span>{{ time(p).slice(5, 16) }}</span></span>
       </button>
-    </div>
-  </section>
+      </div>
+    </section>
+  </template>
 
   <div v-if="limit < shown.length" ref="more" class="more hint">
     Showing {{ drawn.length.toLocaleString() }} of {{ shown.length.toLocaleString() }} · more as you scroll
@@ -257,7 +334,14 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
 .filters select { max-width: 17em; }
 .filters .check { color: var(--fg); }
 .group { padding: 0 16px; }
-h2 { font-size: 15px; font-weight: 600; margin: 18px 0 8px; }
+h2.site { font-size: 16px; font-weight: 650; margin: 22px 16px 4px; }
+.event {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 14px 0 8px;
+  padding: 6px 0 4px; border-top: 1px solid var(--line); font-size: 14px;
+}
+.event .labels { padding: 0; min-height: 0; }
+.event .folder { font-size: 12px; }
+button.small { padding: 2px 8px; font-size: 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
 .tile {
   position: relative; display: block; padding: 0; overflow: hidden; text-align: left; border-radius: 8px;

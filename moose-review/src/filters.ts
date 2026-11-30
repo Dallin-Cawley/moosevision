@@ -4,6 +4,8 @@
 import type { Photo } from './types'
 
 export type SourceFilter = '' | 'manual' | 'corrected' | 'moosevision' | 'none'
+/** how the grid groups photos: by event folder within each site (the default), or by site only */
+export type Grouping = 'event' | 'site'
 
 export interface Filters {
   /** site name, or '' for every site */
@@ -19,9 +21,10 @@ export interface Filters {
   folder: string
   /** text in the file path */
   q: string
+  group: Grouping
 }
 
-export const NO_FILTERS: Filters = { site: '', label: '', source: '', look: false, pending: false, folder: '', q: '' }
+export const NO_FILTERS: Filters = { site: '', label: '', source: '', look: false, pending: false, folder: '', q: '', group: 'event' }
 
 type Query = Record<string, unknown>
 
@@ -38,6 +41,7 @@ export function fromQuery(q: Query): Filters {
     pending: str(q.pending) === '1',
     folder: str(q.folder),
     q: str(q.q),
+    group: str(q.group) === 'site' ? 'site' : 'event',
   }
 }
 
@@ -50,6 +54,7 @@ export function toQuery(f: Filters): Record<string, string> {
   if (f.pending) out.pending = '1'
   if (f.folder) out.folder = f.folder
   if (f.q) out.q = f.q
+  if (f.group === 'site') out.group = 'site'
   return out
 }
 
@@ -96,6 +101,44 @@ export function matches(p: Photo, f: Filters): boolean {
 
 export function select(photos: Photo[], f: Filters): Photo[] {
   return photos.filter((p) => matches(p, f))
+}
+
+/** The folder a photo is filed in after Apply: an event folder, `unsure`, or '' (none). */
+export const UNSURE = 'unsure'
+
+/** Where a photo goes in the grid: its site, and (grouping by event) its folder. */
+export function groupKey(p: Photo, group: Grouping): string {
+  return group === 'event' ? `${p.site ?? ''}\u0000${p.folder ?? ''}` : (p.site ?? '')
+}
+
+/**
+ * The photos shown, in the grid's order (the label page steps through the same order). By site:
+ * as the catalogue has them (site, then time). By event: within each site, the event folders in time
+ * order (their names start with the time), then `unsure`, then photos in no folder; time order inside.
+ */
+export function arrange(photos: Photo[], f: Filters): Photo[] {
+  const shown = select(photos, f)
+  if (f.group !== 'event') return shown
+  const siteOrder = new Map<string, number>()
+  for (const p of shown) if (!siteOrder.has(p.site ?? '')) siteOrder.set(p.site ?? '', siteOrder.size)
+  const rank = (p: Photo) => (!p.folder ? 2 : p.folder === UNSURE ? 1 : 0)
+  // the catalogue is in time order within a site: a stable sort keeps it inside each folder
+  return shown
+    .map((p, i) => ({ p, i }))
+    .sort(
+      (a, b) =>
+        siteOrder.get(a.p.site ?? '')! - siteOrder.get(b.p.site ?? '')! ||
+        rank(a.p) - rank(b.p) ||
+        (a.p.folder ?? '').localeCompare(b.p.folder ?? '') ||
+        a.i - b.i,
+    )
+    .map(({ p }) => p)
+}
+
+/** An event folder's name, `2024-08-24_185702_moose-deer`, as its start and animals. */
+export function eventParts(folder: string): { start: string; animals: string[] } | null {
+  const m = folder.match(/^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})(\d{2})_(.+)$/)
+  return m ? { start: `${m[1]} ${m[2]}:${m[3]}:${m[4]}`, animals: m[5].split('-') } : null
 }
 
 /** How many photos each value of `key` would show, with the other filters as they are. */

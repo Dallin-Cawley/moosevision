@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { corrected, counts, fromQuery, needsLook, select, toQuery, NO_FILTERS } from './filters'
+import { arrange, corrected, counts, eventParts, fromQuery, needsLook, select, toQuery, NO_FILTERS } from './filters'
 import { labelForKey, order, toggle } from './labels'
 import type { Photo } from './types'
 
@@ -65,5 +65,29 @@ describe('filters', () => {
   it('counts each choice with the other filters applied', () => {
     const c = counts(photos, fromQuery({ source: 'moosevision' }), 'label')
     expect([...c]).toEqual([['moose', 2], ['unidentified', 1]])
+  })
+})
+
+describe('event grouping', () => {
+  const ps = [
+    photo(1, { taken: '2024-08-24T18:56:00', folder: '2024-08-24_185600_deer' }),
+    photo(2, { taken: '2024-08-24T19:00:00', folder: null, labels: ['no_animal'] }),
+    photo(3, { taken: '2024-08-24T19:10:00', folder: 'unsure', labels: ['unidentified'] }),
+    photo(4, { taken: '2024-08-24T19:20:00', folder: '2024-08-24_185600_deer' }),
+    photo(5, { taken: '2024-08-23T10:00:00', folder: '2024-08-23_100000_human' }),
+    photo(6, { site: 'Site 2', folder: '2024-01-01_000000_moose' }),
+  ]
+  it('orders sites, then events by time, then unsure, then no folder', () => {
+    expect(arrange(ps, NO_FILTERS).map((p) => p.id)).toEqual([5, 1, 4, 3, 2, 6])
+    expect(arrange(ps, { ...NO_FILTERS, group: 'site' }).map((p) => p.id)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+  it('keeps grouping by site in the address only when asked', () => {
+    expect(toQuery(NO_FILTERS)).toEqual({})
+    expect(fromQuery({ group: 'site' }).group).toBe('site')
+    expect(fromQuery({}).group).toBe('event')
+  })
+  it('reads event folder names', () => {
+    expect(eventParts('2024-08-24_185702_dog-wild_canid-deer')).toEqual({ start: '2024-08-24 18:57:02', animals: ['dog', 'wild_canid', 'deer'] })
+    expect(eventParts('unsure')).toBeNull()
   })
 })

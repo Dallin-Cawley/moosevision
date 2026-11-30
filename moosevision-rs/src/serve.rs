@@ -1160,12 +1160,11 @@ pub fn run(a: ServeArgs) -> Result<u8> {
     let db_path = a.db.clone().unwrap_or_else(crate::db::default_path);
     let server = Arc::new(Server::new(base, Db::open(&db_path)?, db_path.clone()));
     eprintln!("workspaces in {}", db_path.display());
-    // the command line's photos (as before), else the workspace open last time
-    let first = if server.base.inputs.is_empty() {
-        server.db().workspaces()?.into_iter().find(|w| w.opened.is_some())
-    } else {
-        Some(server.cli_workspace()?)
-    };
+    // The command line's photos (MOOSEVISION_INPUT) become a workspace. Open the one used last, so a
+    // restart (or an update) comes back where you were; the command line's on the first start.
+    let cli = if server.base.inputs.is_empty() { None } else { Some(server.cli_workspace()?) };
+    let last = server.db().workspaces()?.into_iter().find(|w| w.opened.is_some());
+    let first = last.or(cli);
     match first {
         Some(w) => server.open(w.id).map_err(|e| anyhow::anyhow!(e.1))?,
         None => eprintln!("no workspace yet: pick a photos folder in the app"),
