@@ -2,7 +2,7 @@
 # Set moosevision up to run with Docker. It starts nothing: ./start.sh (docker compose) runs the app.
 #   1. checks Docker, Docker Compose and git
 #   2. checks moosevision-ml is here (where the models come from)
-#   3. writes .env: your photos and output folders, your user and group
+#   3. writes .env: the folders the app reads photos from and writes to, your user and group
 #   4. makes the folders it needs, as you (a folder Docker makes belongs to root)
 #   5. finds the GPU and sets the backend up for it (scripts/detect-gpu.sh)
 #   6. makes the models, unless they're there (scripts/install-models.sh: a one-off container
@@ -56,7 +56,7 @@ echo "moosevision-ml: ok"
 step "3/6 Settings (.env)"
 [ -f .env ] || { cp .env.example .env; echo "made .env from .env.example"; }
 [ -n "$PHOTOS" ] || { PHOTOS="$(env_get PHOTOS_DIR)"; placeholder "$PHOTOS" && PHOTOS=""; } || true
-[ -n "$PHOTOS" ] || ask PHOTOS "Folder with your trail-camera photos (absolute path; 'Site N' subfolders are fine)" ""
+[ -n "$PHOTOS" ] || ask PHOTOS "Folder your trail-camera photos are in (absolute path; the app opens workspaces inside it)" ""
 PHOTOS="${PHOTOS%/}"
 case "$PHOTOS" in /*) ;; *) fail "the photos folder must be an absolute path: $PHOTOS" ;; esac
 [ -d "$PHOTOS" ] || fail "no such folder: $PHOTOS"
@@ -69,13 +69,9 @@ env_set PHOTOS_DIR "$PHOTOS"
 env_set OUTPUT_DIR "$OUTPUT"
 env_set UID "$(id -u)"
 env_set GID "$(id -g)"
-# several "Site N" folders: each site is sorted on its own (as the app does for its own workspaces)
-sites=$(find "$PHOTOS" -type d -iregex '.*/site ?[0-9]+' 2>/dev/null | sed -E 's|.*/[Ss]ite ?([0-9]+)$|\1|' | sort -u | wc -l)
-if [ "$sites" -gt 1 ]; then env_set MOOSEVISION_PER_SITE true; per_site="yes ($sites sites)"; else per_site=no; fi
 MODELS="$(env_get MODELS_DIR)"; placeholder "$MODELS" && { env_unset MODELS_DIR; MODELS=""; }
 echo "photos      $PHOTOS"
 echo "output      $OUTPUT"
-echo "per site    $per_site"
 echo "you         $(id -u):$(id -g)"
 
 # ------------------------------------------------------------------ 4

@@ -61,6 +61,12 @@ pub struct ServeArgs {
     #[arg(long, env = "MOOSEVISION_DB")]
     pub db: Option<PathBuf>,
 
+    /// Where the photos are: the app's folder browser starts here, and a new workspace inside it puts
+    /// its output in the same place under the output folder (`-o`). It makes no workspace: those are
+    /// picked in the app. In the environment, separate several with `;`.
+    #[arg(long, env = "MOOSEVISION_PHOTOS_ROOT", value_delimiter = ';')]
+    pub photos_root: Vec<PathBuf>,
+
     #[command(flatten)]
     pub sort: SortArgs,
 }
@@ -505,6 +511,8 @@ pub struct Server {
     /// Settings shared by every workspace (flags and MOOSEVISION_*); each workspace sets its own
     /// photos, output folder, label store and per-site layout.
     base: SortArgs,
+    /// where the photos are (MOOSEVISION_PHOTOS_ROOT, and the command line's photos)
+    photos_root: Vec<PathBuf>,
     db: Arc<std::sync::Mutex<Db>>,
     db_path: PathBuf,
     ws: std::sync::Mutex<WsState>,
@@ -577,16 +585,32 @@ pub fn default_out(photos: &FsPath) -> PathBuf {
 
 impl Server {
     pub fn new(base: SortArgs, db: Db, db_path: PathBuf) -> Server {
-        Server { base, db: Arc::new(std::sync::Mutex::new(db)), db_path, ws: Default::default() }
+        let photos_root = base.inputs.clone();
+        Server { base, photos_root, db: Arc::new(std::sync::Mutex::new(db)), db_path, ws: Default::default() }
     }
 
-    /// Where a new workspace's output goes unless you say. Photos inside the configured photos folder
-    /// (MOOSEVISION_INPUT) go to the same place inside its output folder: `Site 1` of it to `<out>/Site 1`,
+    /// Where the photos are, besides the command line's: see `ServeArgs::photos_root`.
+    pub fn with_photos_root(mut self, roots: &[PathBuf]) -> Server {
+        for r in roots.iter().map(|r| resolved(r)) {
+            if !self.photos_root.contains(&r) {
+                self.photos_root.push(r);
+            }
+        }
+        self
+    }
+
+    /// Where the folder browser starts: the photos, else your home folder.
+    fn browse_start(&self) -> Option<PathBuf> {
+        self.photos_root.first().cloned().or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+    }
+
+    /// Where a new workspace's output goes unless you say. Photos inside the photos root
+    /// (MOOSEVISION_PHOTOS_ROOT) go to the same place inside the output folder: `Site 1` of it to `<out>/Site 1`,
     /// which is where the whole folder's per-site sort puts that site, so both share its labels. (In
     /// Docker the photos are mounted read-only, so a folder next to them can't be written.) Others: next
     /// to the photos.
     fn default_out(&self, photos: &FsPath) -> PathBuf {
-        for root in &self.base.inputs {
+        for root in &self.photos_root {
             if let Ok(rel) = photos.strip_prefix(root) {
                 return self.base.out.join(rel);
             }
@@ -600,7 +624,7 @@ impl Server {
         let probe = out.join(format!(".moosevision-write-test-{}", std::process::id()));
         let tried = std::fs::create_dir_all(out).and_then(|_| std::fs::write(&probe, b"")).and_then(|_| std::fs::remove_file(&probe));
         tried.map_err(|e| {
-            let hint = if self.base.inputs.is_empty() {
+            let hint = if self.photos_root.is_empty() {
                 String::new()
             } else {
                 format!(" Pick an output folder inside {} (in Docker, the photos are mounted read-only and only that folder can be written).", self.base.out.display())
@@ -770,7 +794,7 @@ impl Server {
             p["error"] = json!(o.error);
             p
         });
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = self.browse_start();
         // where a run would put the models (what's planned; a run says if it had to fall back)
         let engine = match crate::gpu::plan(&self.base.engine.providers, &self.base.engine.gpu, &crate::gpu::list_adapters()) {
             Ok(p) => json!({"description": p.description, "gpu": p.provider != crate::gpu::Provider::Cpu}),
@@ -934,7 +958,8 @@ struct FsQuery {
 /// The folders in a folder, for picking a workspace's photos and output folder. Names only:
 /// nothing is read from the files.
 async fn list_folder(State(server): State<Arc<Server>>, Query(q): Query<FsQuery>) -> Api<Json<Value>> {
-    let raw = q.path.filter(|p| !p.trim().is_empty()).or_else(|| std::env::var("HOME").ok()).unwrap_or_else(|| "/".into());
+    let start = server.browse_start().map(|p| p.to_string_lossy().into_owned());
+    let raw = q.path.filter(|p| !p.trim().is_empty()).or(start).unwrap_or_else(|| "/".into());
     let path = absolute_dir(&raw, "folder")?;
     let listing = tokio::task::spawn_blocking(move || -> Api<Value> {
         let path = resolved(&path);
@@ -1158,10 +1183,10 @@ pub fn run(a: ServeArgs) -> Result<u8> {
     base.inputs = base.inputs.iter().map(|p| resolved(p)).collect();
     base.out = std::path::absolute(&base.out)?;
     let db_path = a.db.clone().unwrap_or_else(crate::db::default_path);
-    let server = Arc::new(Server::new(base, Db::open(&db_path)?, db_path.clone()));
+    let server = Arc::new(Server::new(base, Db::open(&db_path)?, db_path.clone()).with_photos_root(&a.photos_root));
     eprintln!("workspaces in {}", db_path.display());
-    // The command line's photos (MOOSEVISION_INPUT) become a workspace. Open the one used last, so a
-    // restart (or an update) comes back where you were; the command line's on the first start.
+    // Photos given on the command line (MOOSEVISION_INPUT) become a workspace; MOOSEVISION_PHOTOS_ROOT
+    // never does. Open the one used last, so a restart (or an update) comes back where you were.
     let cli = if server.base.inputs.is_empty() { None } else { Some(server.cli_workspace()?) };
     let last = server.db().workspaces()?.into_iter().find(|w| w.opened.is_some());
     let first = last.or(cli);
@@ -1525,8 +1550,11 @@ mod tests {
         std::fs::create_dir_all(&models).unwrap();
         std::fs::write(models.join("manifest.json"), MANIFEST_JSON).unwrap();
         let sorted = resolved(dir.path()).join("sorted");
-        let base = T::parse_from(["t", root.to_str().unwrap(), "-o", sorted.to_str().unwrap(), "--per-site", "--models", models.to_str().unwrap()]).s;
-        let server = Arc::new(Server::new(base, Db::in_memory().unwrap(), PathBuf::from(":memory:")));
+        // as in Docker: a photos root and an output folder, and no workspace until one is picked
+        let base = T::parse_from(["t", "-o", sorted.to_str().unwrap(), "--models", models.to_str().unwrap()]).s;
+        let server = Arc::new(Server::new(base, Db::in_memory().unwrap(), PathBuf::from(":memory:")).with_photos_root(std::slice::from_ref(&root)));
+        let (_, v, _) = call(&server, "GET", "/api/workspaces", None).await;
+        assert_eq!((v["workspaces"].clone(), v["home"].clone()), (json!([]), json!(root))); // none made; browsing starts at the photos
         let site1 = root.join("Site 1");
         let readonly = resolved(dir.path()).join("readonly");
         std::fs::create_dir_all(&readonly).unwrap();

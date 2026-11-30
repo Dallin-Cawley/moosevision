@@ -39,12 +39,11 @@ services:
       - path: .env                        # every MOOSEVISION_* setting
         required: false
     environment:
-      MOOSEVISION_INPUT: ${PHOTOS_DIR}    # opened as a workspace at start
-      MOOSEVISION_OUTPUT: ${OUTPUT_DIR}
+      MOOSEVISION_PHOTOS_ROOT: ${PHOTOS_DIR}   # where the folder browser starts; workspaces are picked in the app
+      MOOSEVISION_OUTPUT: ${OUTPUT_DIR}        # new workspaces' output goes in here
       MOOSEVISION_MODELS: /models
       MOOSEVISION_LISTEN: 0.0.0.0:8080
       MOOSEVISION_DB: /data/moosevision.db   # workspaces + what's known about each photo file
-      HOME: ${PHOTOS_DIR}                 # where the app's folder browser starts
     volumes:
       - ${PHOTOS_DIR:?Set PHOTOS_DIR in .env}:${PHOTOS_DIR}:ro
       - ${OUTPUT_DIR:?Set OUTPUT_DIR in .env}:${OUTPUT_DIR}

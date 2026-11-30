@@ -284,12 +284,13 @@ edge of the frame (`--min-box-side`), mean an animal is there but name nothing.
 them. Its backend is part of this program:
 
 ```bash
-moosevision serve "/photos/Moose Cameras" -o /sorted --per-site
+moosevision serve --photos-root "/photos/Moose Cameras" -o /sorted
 ```
 
-Give it the same photos, output folder and settings as `sort`. It shows every photo with its
-labels and lets you label any photo by hand. It never runs the models (only `manifest.json` in the
-models folder is read).
+You pick the photos to work on (a **workspace**) in the app; a new workspace's output goes in the
+same place under `-o`. Give it the same settings as `sort`. It shows every photo with its labels, lets
+you label any photo by hand, and runs the models when you click *Run moosevision*. Photos given as
+`<inputs>` (as for `sort`) become a workspace too.
 
 **Labels a person gives replace moosevision's.** They're stored in the label store (`labels.jsonl`)
 next to the model results, under `"manual"`, keyed by the photo's content. No rule (smoothing,
@@ -301,8 +302,10 @@ models at all. Labels of your own, such as `bobcat`, name events after the usual
 
 | | |
 |---|---|
+| `--photos-root` / `MOOSEVISION_PHOTOS_ROOT` | where the photos are: the app's folder browser starts here, and a new workspace's output goes in the same place under `-o` |
 | `--listen` / `MOOSEVISION_LISTEN` | address, default `127.0.0.1:8080` (`0.0.0.0:8080` only in a container) |
 | `--web` / `MOOSEVISION_WEB` | also serve moose-review's built app (`dist/`) from here |
+| `--db` / `MOOSEVISION_DB` | the app's database (workspaces, photo hashes), default `~/.local/share/moosevision/moosevision.db` |
 
 The app's *Apply to folders* runs the same sort from the stored results (no models), and its
 *Export with labels* runs `--export` (into `MOOSEVISION_EXPORT` if set).
@@ -365,37 +368,10 @@ where noted.
 
 ## Docker
 
-The Docker image runs moosevision on the CPU. `docker-compose.yml` is at the root of this
-repository (one folder up); run these commands there.
-
-1. Copy the example settings and edit them:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   | Setting in `.env` | |
-   |---|---|
-   | `PHOTOS_DIR` | the photos to sort (mounted read-only) |
-   | `OUTPUT_DIR` | where the event folders go |
-   | `MODELS_DIR` | the models folder |
-   | `UID`, `GID` | your user and group id (`id -u`, `id -g`), so the output belongs to you |
-   | `MOOSEVISION_*` | any setting from [Settings](#settings) |
-
-2. Build the image and run:
-
-   ```bash
-   docker compose build
-   docker compose run --rm sort doctor     # check the setup
-   docker compose run --rm sort            # sort
-   ```
-
-   `docker compose up -d` starts the review app (moose-review) with the same settings.
-
-The photos and output are mounted at the same paths inside the container as on your computer,
-so the links in the event folders point at the real photos and work outside the container too.
-Your computer's time zone (`/etc/localtime`) is mounted too, so "labelled at" times are your
-local time.
+The usual way to run moosevision is with Docker, from the root of this repository (one folder up):
+`./install.sh`, then `./start.sh`. See the [main README](../README.md). In `.env`, `PHOTOS_DIR` is the
+folder the app can see your photos in (read-only) and `OUTPUT_DIR` the one it writes to; any
+`MOOSEVISION_*` setting from [Settings](#settings) can go there too.
 
 ## Troubleshooting
 
