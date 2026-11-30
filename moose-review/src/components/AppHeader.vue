@@ -54,21 +54,37 @@ function onExport() {
       <span class="hint pending" :class="{ warn: meta.pending }">
         {{ meta.pending ? `${meta.pending} change${meta.pending === 1 ? '' : 's'} not in the folders yet` : 'Folders up to date' }}
       </span>
-      <button
-        :disabled="!!store.busy || sorting"
-        :title="unlabelled ? `Run the models on the ${unlabelled} photo(s) without a result, then file every photo into event folders` : 'File every photo into event folders'"
-        @click="onSort"
-      >
-        {{ sorting ? 'Sorting…' : 'Run moosevision' }}<span v-if="unlabelled && !sorting" class="count">{{ unlabelled.toLocaleString() }}</span>
-      </button>
-      <button
-        class="primary"
-        :disabled="!!store.busy || sorting || !meta.pending"
-        title="Re-sort the event folders, events.csv and results.jsonl from the labels. No models run."
-        @click="applyToFolders"
-      >
-        {{ store.busy === 'apply' ? 'Applying…' : 'Apply to folders' }}
-      </button>
+      <span class="with-pill">
+        <button :disabled="!!store.busy || sorting" @click="onSort">
+          {{ sorting ? 'Sorting…' : 'Run moosevision' }}<span v-if="unlabelled && !sorting" class="count">{{ unlabelled.toLocaleString() }}</span>
+        </button>
+        <InfoPill label="About Run moosevision">
+          <p>
+            <strong>Run moosevision</strong> labels the photos that don't have labels yet: it finds the animals and people in each
+            one and names the species{{ store.ws?.engine ? (store.ws.engine.gpu ? ', on the GPU' : ', on the CPU, which is slow') : '' }}.
+            The number on the button is how many photos that is{{ unlabelled ? '' : ': none now, so it only files them' }}.
+          </p>
+          <p>Then every photo is filed into event folders, as <strong>Apply to folders</strong> does. Verified photos keep their labels.</p>
+          <p>It runs in the background with a progress bar; <strong>Stop</strong> keeps the photos labelled so far. Labels can't be changed while it runs. Photos added to the folder later are picked up by the next run.</p>
+        </InfoPill>
+      </span>
+      <span class="with-pill">
+        <button class="primary" :disabled="!!store.busy || sorting || !meta.pending" @click="applyToFolders">
+          {{ store.busy === 'apply' ? 'Applying…' : 'Apply to folders' }}
+        </button>
+        <InfoPill label="About Apply to folders">
+          <p>
+            <strong>Apply to folders</strong> re-sorts the event folders from the labels as they are now, after you verify or change
+            some: photos move to the events their labels make, events are renamed after their animals. <code>events.csv</code> and
+            <code>results.jsonl</code> are rewritten too. No models run, so it takes seconds.
+          </p>
+          <p>
+            It's needed only when the folders are behind the labels: the header then says how many changes are waiting, and those
+            photos have an orange outline (and "not applied" in their event's heading).
+          </p>
+          <p>The event folders hold links to your photos: the originals aren't moved or changed. <strong>Export with labels</strong> makes real copies.</p>
+        </InfoPill>
+      </span>
       <span class="export">
         <span class="with-pill">
           <button :disabled="!!store.busy || sorting" @click="onExport">
@@ -103,7 +119,7 @@ function onExport() {
 .track div { height: 100%; background: var(--accent); transition: width .2s; }
 .export { display: inline-flex; align-items: center; gap: 6px; }
 /* the (i) sits on the button's bottom-right corner */
-.with-pill { position: relative; display: inline-flex; margin-right: 6px; }
+.with-pill { position: relative; display: inline-flex; margin-right: 4px; }
 .with-pill > .info { position: absolute; right: -7px; bottom: -7px; background: var(--card); }
 .count { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
 </style>
