@@ -156,3 +156,31 @@ export function counts(photos: Photo[], f: Filters, key: 'site' | 'label' | 'fol
   }
   return out
 }
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** A folder for people: `2024-08-24_185702_dog-wild_canid-deer` → "Aug 24, 18:57 — dog, wild canid, deer". */
+export function folderLabel(folder: string): string {
+  if (folder === UNSURE) return 'Unsure (an animal, not named)'
+  const e = eventParts(folder)
+  if (!e) return folder
+  const month = MONTHS[Number(e.start.slice(5, 7)) - 1]?.slice(0, 3) ?? e.start.slice(5, 7)
+  const animals = e.animals.map((a) => a.replace(/_/g, ' ')).join(', ')
+  return `${month} ${Number(e.start.slice(8, 10))}, ${e.start.slice(11, 16)} — ${animals}`
+}
+
+/**
+ * The folder filter's choices, readable and in time order, grouped by month ("August 2024"):
+ * `unsure` first (in a group of its own, '').
+ */
+export function folderGroups(options: [string, number][]): { month: string; options: { value: string; label: string; n: number }[] }[] {
+  const out: { month: string; options: { value: string; label: string; n: number }[] }[] = []
+  const sorted = [...options].sort((a, b) => (a[0] === UNSURE ? -1 : b[0] === UNSURE ? 1 : a[0].localeCompare(b[0])))
+  for (const [value, n] of sorted) {
+    const e = eventParts(value)
+    const month = e ? `${MONTHS[Number(e.start.slice(5, 7)) - 1]} ${e.start.slice(0, 4)}` : ''
+    if (out.at(-1)?.month !== month || !out.length) out.push({ month, options: [] })
+    out.at(-1)!.options.push({ value, label: folderLabel(value), n })
+  }
+  return out
+}

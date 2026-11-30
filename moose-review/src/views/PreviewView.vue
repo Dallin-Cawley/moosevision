@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { thumbUrl } from '../api'
 import LabelPicker from '../components/LabelPicker.vue'
-import { arrange, counts, eventParts, fromQuery, groupKey, lookReason, needsLook, NO_FILTERS, toQuery, UNSURE, verified, type Filters } from '../filters'
+import { arrange, counts, eventParts, folderGroups, fromQuery, groupKey, lookReason, needsLook, NO_FILTERS, toQuery, UNSURE, verified, type Filters } from '../filters'
 import { setLabels, store } from '../store'
 import type { Photo } from '../types'
 
@@ -88,7 +88,7 @@ const vocabOrder = (m: Map<string, number>) => {
 const siteOptions = computed(() => [...counts(store.photos, filters.value, 'site')])
 const labelOptions = computed(() => vocabOrder(counts(store.photos, filters.value, 'label')))
 const stateCount = computed(() => counts(store.photos, filters.value, 'state'))
-const folderOptions = computed(() => [...counts(store.photos, filters.value, 'folder')].sort((a, b) => a[0].localeCompare(b[0])))
+const folderOptions = computed(() => folderGroups(withCurrent([...counts(store.photos, filters.value, 'folder')], filters.value.folder)))
 const withCurrent = (opts: [string, number][], current: string) => (current && !opts.some(([v]) => v === current) ? [[current, 0] as [string, number], ...opts] : opts)
 
 // ------------------------------------------------------------ selection
@@ -216,7 +216,12 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
       Folder
       <select :value="filters.folder" @change="set({ folder: ($event.target as HTMLSelectElement).value })">
         <option value="">any</option>
-        <option v-for="[f, n] in withCurrent(folderOptions, filters.folder)" :key="f" :value="f">{{ f }} ({{ n }})</option>
+        <template v-for="g in folderOptions" :key="g.month">
+          <option v-for="o in g.month ? [] : g.options" :key="o.value" :value="o.value">{{ o.label }} ({{ o.n }})</option>
+          <optgroup v-if="g.month" :label="g.month">
+            <option v-for="o in g.options" :key="o.value" :value="o.value" :title="o.value">{{ o.label }} ({{ o.n }})</option>
+          </optgroup>
+        </template>
       </select>
     </label>
     <label class="check" title="Unverified, and the labels are unsure, name no animal, were taken from other photos, or are missing">

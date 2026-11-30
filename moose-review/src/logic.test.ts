@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrange, corrected, counts, eventParts, fromQuery, needsLook, select, toQuery, NO_FILTERS } from './filters'
+import { arrange, corrected, counts, eventParts, folderGroups, folderLabel, fromQuery, needsLook, select, toQuery, NO_FILTERS } from './filters'
 import { labelForKey, order, toggle } from './labels'
 import type { Photo } from './types'
 
@@ -93,5 +93,27 @@ describe('event grouping', () => {
   it('reads event folder names', () => {
     expect(eventParts('2024-08-24_185702_dog-wild_canid-deer')).toEqual({ start: '2024-08-24 18:57:02', animals: ['dog', 'wild_canid', 'deer'] })
     expect(eventParts('unsure')).toBeNull()
+  })
+})
+
+describe('folder names for people', () => {
+  it('reads an event folder as date, time and animals', () => {
+    expect(folderLabel('2024-08-24_185702_dog-wild_canid-deer')).toBe('Aug 24, 18:57 — dog, wild canid, deer')
+    expect(folderLabel('2025-02-03_070500_moose')).toBe('Feb 3, 07:05 — moose')
+    expect(folderLabel('unsure')).toBe('Unsure (an animal, not named)')
+    expect(folderLabel('something-else')).toBe('something-else')
+  })
+  it('groups the choices by month, in time order, unsure first', () => {
+    const g = folderGroups([
+      ['2024-09-19_180041_unidentified', 1],
+      ['unsure', 4],
+      ['2024-08-24_193131_deer', 10],
+      ['2024-08-23_102203_human', 2],
+    ])
+    expect(g.map((x) => [x.month, x.options.map((o) => o.value)])).toEqual([
+      ['', ['unsure']],
+      ['August 2024', ['2024-08-23_102203_human', '2024-08-24_193131_deer']],
+      ['September 2024', ['2024-09-19_180041_unidentified']],
+    ])
   })
 })
