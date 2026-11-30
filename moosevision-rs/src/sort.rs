@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, mpsc};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
@@ -61,13 +61,72 @@ pub fn site_of(path: &Path) -> Option<u32> {
 }
 
 /// How a run may go: the review app re-sorts without ever running the models.
-#[derive(Debug, Clone, Copy)]
-pub struct RunOpts {
+#[derive(Clone, Copy, Default)]
+pub struct RunOpts<'a> {
     /// Run the models on photos without a current result. Off: such photos are skipped.
     pub allow_models: bool,
     /// Print one line per photo.
     pub verbose: bool,
+    /// Report how far the run has got, and stop it when asked (the review app's jobs).
+    pub track: Option<&'a Tracker>,
 }
+
+/// How far a long piece of work has got, read from another thread, which can also ask it to stop.
+#[derive(Default)]
+pub struct Tracker {
+    phase: Mutex<String>,
+    done: AtomicUsize,
+    total: AtomicUsize,
+    started: Mutex<Option<Instant>>,
+    stop: AtomicBool,
+    /// problems worth showing (a photo that couldn't be read, …), the first few hundred
+    notes: Mutex<Vec<String>>,
+}
+
+const MAX_NOTES: usize = 200;
+
+impl Tracker {
+    /// A new phase: `total` steps (0: not counted).
+    pub fn start(&self, phase: impl Into<String>, total: usize) {
+        *self.phase.lock().unwrap_or_else(|e| e.into_inner()) = phase.into();
+        self.done.store(0, Ordering::Relaxed);
+        self.total.store(total, Ordering::Relaxed);
+        *self.started.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    pub fn tick(&self) {
+        self.done.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn note(&self, line: impl Into<String>) {
+        let mut n = self.notes.lock().unwrap_or_else(|e| e.into_inner());
+        if n.len() < MAX_NOTES {
+            n.push(line.into());
+        }
+    }
+
+    pub fn request_stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    /// `{phase, done, total, secs, stopping, notes}`; `secs` is the time spent in this phase.
+    pub fn json(&self) -> Value {
+        let phase = self.phase.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let secs = self.started.lock().unwrap_or_else(|e| e.into_inner()).map_or(0.0, |t| t.elapsed().as_secs_f64());
+        json!({
+            "phase": phase, "done": self.done.load(Ordering::Relaxed), "total": self.total.load(Ordering::Relaxed),
+            "secs": (secs * 10.0).round() / 10.0, "stopping": self.stopping(),
+            "notes": *self.notes.lock().unwrap_or_else(|e| e.into_inner()),
+        })
+    }
+}
+
+/// The run was asked to stop. What it labelled so far is in the label store.
+pub const STOPPED: &str = "stopped before the end; the photos labelled so far are kept and the folders weren't changed";
 
 #[derive(Debug, Default)]
 pub struct RunReport {
@@ -79,7 +138,10 @@ pub struct RunReport {
 }
 
 pub fn run(args: SortArgs) -> Result<u8> {
-    Ok(run_with(&args, RunOpts { allow_models: true, verbose: true })?.code)
+    if args.inputs.is_empty() {
+        bail!("give the photo folders to sort (or set MOOSEVISION_INPUT)");
+    }
+    Ok(run_with(&args, RunOpts { allow_models: true, verbose: true, track: None })?.code)
 }
 
 /// The photos of each camera site, sites in order and photos outside any `Site N` last.
@@ -121,10 +183,16 @@ pub fn run_with(args: &SortArgs, opts: RunOpts) -> Result<RunReport> {
     }
     let mut report = RunReport::default();
     let mut engine: Option<Engine> = None;
-    for (site, imgs) in sites {
+    let n_sites = sites.len();
+    for (n, (site, imgs)) in sites.into_iter().enumerate() {
         let (out, labels) = site_dirs(args, site);
         eprintln!("== {} photos -> {}", imgs.len(), out.display());
-        let r = sort_photos(args, &imgs, &out, labels, &mut engine, opts)?;
+        let where_ = match (n_sites, site) {
+            (1, _) => String::new(),
+            (_, Some(s)) => format!("Site {s} ({} of {n_sites}): ", n + 1),
+            (_, None) => format!("photos outside a site folder ({} of {n_sites}): ", n + 1),
+        };
+        let r = sort_photos(args, &imgs, &out, labels, &mut engine, opts, &where_)?;
         report.code |= r.code;
         report.skipped += r.skipped;
         report.summaries.extend(r.summaries);
@@ -186,16 +254,33 @@ pub fn decide(photos: &[(PathBuf, NaiveDateTime)], raws: &HashMap<PathBuf, (Valu
     Decided { labels, events, carried, from_event }
 }
 
+/// ONNX Runtime's environment: one per process, made on first use and kept, since the review
+/// app's backend may sort many times.
+pub fn ort_env() -> Result<ort::environment::Environment> {
+    static ENV: Mutex<Option<ort::environment::Environment>> = Mutex::new(None);
+    let mut env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    if env.is_none() {
+        *env = Some(ort::init().with_name("moosevision").build()?);
+    }
+    Ok(env.clone().expect("just made"))
+}
+
 /// Models, loaded once on first use (a fully cached run never loads them).
 struct Engine {
     detector: MegaDetector,
     species: BioClip,
+    /// where the models run, e.g. "GPU: GPU via OpenVINO", or "CPU (OpenVINO failed to load: …)"
+    desc: String,
+    /// the planned GPU engine couldn't be used, so the CPU runs the models
+    fell_back: bool,
 }
 
 impl Engine {
     fn load(args: &SortArgs, manifest: &Manifest, candidates: &[String]) -> Result<Engine> {
-        let plan = gpu::plan(&args.engine.providers, &args.engine.gpu, &gpu::list_adapters()).map_err(anyhow::Error::msg)?;
-        let env = ort::init().with_name("moosevision").build()?;
+        let mut plan = gpu::plan(&args.engine.providers, &args.engine.gpu, &gpu::list_adapters()).map_err(anyhow::Error::msg)?;
+        plan.cache_dir = args.engine.openvino_cache.clone();
+        plan.precision = args.engine.openvino_precision.clone();
+        let env = ort_env()?;
         let (detector, desc) = MegaDetector::new(&env, &args.engine.models, &manifest.megadetector, &plan, args.label.detection_threshold)?;
         let (species, desc2) = BioClip::new(&env, &args.engine.models, &manifest.bioclip, &plan)?;
         species.check_candidates(candidates)?;
@@ -203,7 +288,10 @@ impl Engine {
         if desc2 != desc {
             eprintln!("Species model running on {desc2}");
         }
-        Ok(Engine { detector, species })
+        // make_session says "CPU (<engine> failed to load: …)" when it had to fall back
+        let fell_back = plan.provider != gpu::Provider::Cpu && (desc.starts_with("CPU (") || desc2.starts_with("CPU ("));
+        let desc = if desc2 == desc { desc } else { format!("{desc}; species model: {desc2}") };
+        Ok(Engine { detector, species, desc, fell_back })
     }
 }
 
@@ -255,17 +343,44 @@ fn label_one(engine: &mut Engine, p: &Prepared, candidates: &[String], pad: f64,
     Ok(json!({ "detections": detections }))
 }
 
-fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path: Option<PathBuf>, engine: &mut Option<Engine>, opts: RunOpts) -> Result<RunReport> {
+#[allow(clippy::too_many_arguments)]
+fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path: Option<PathBuf>, engine: &mut Option<Engine>, opts: RunOpts, where_: &str) -> Result<RunReport> {
+    let tracker = opts.track;
+    let phase = |what: &str, total: usize| {
+        if let Some(t) = tracker {
+            t.start(format!("{where_}{what}"), total);
+        }
+    };
+    let tick = || {
+        if let Some(t) = tracker {
+            t.tick();
+        }
+    };
+    let problem = |line: String| {
+        eprintln!("{line}");
+        if let Some(t) = tracker {
+            t.note(line);
+        }
+    };
+    let stop_asked = || tracker.is_some_and(Tracker::stopping);
+    if stop_asked() {
+        bail!(STOPPED);
+    }
     // capture times (EXIF), in parallel
+    phase("reading capture times", images.len());
     let threads = if args.threads > 0 { args.threads } else { std::thread::available_parallelism().map_or(4, |n| n.get()) };
-    let times: Vec<Option<NaiveDateTime>> = parallel_map(images, threads, |p| capture_time(p));
+    let times: Vec<Option<NaiveDateTime>> = parallel_map(images, threads, |p| {
+        let t = capture_time(p);
+        tick();
+        t
+    });
     let mut photos: Vec<(PathBuf, NaiveDateTime)> = Vec::new();
     let mut missing = 0usize;
     for (p, t) in images.iter().zip(times) {
         match t {
             Some(t) => photos.push((p.clone(), t)),
             None => {
-                eprintln!("ERROR  {}: cannot read capture time", p.display());
+                problem(format!("ERROR  {}: cannot read capture time", p.display()));
                 missing += 1;
             }
         }
@@ -293,8 +408,10 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
         }
         raws.contains_key(p) || manual.contains_key(p)
     };
+    phase("checking what's labelled already", photos.len());
     for (p, _) in &photos {
         let key = file_key(p)?;
+        tick();
         match store.known_sha(&key).cloned() {
             Some(sha) if known(&store, p, &sha, &mut raws, &mut manual) => {
                 shas.insert(p.clone(), (sha, key));
@@ -323,8 +440,15 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
     }
     if !todo.is_empty() {
         if engine.is_none() {
-            *engine = Some(Engine::load(args, &manifest, &candidates)?);
+            phase("loading the models", 0);
+            let e = Engine::load(args, &manifest, &candidates)?;
+            if e.fell_back {
+                problem(format!("WARNING  the GPU couldn't be used, so the models run on the CPU (much slower): {}", e.desc));
+            }
+            *engine = Some(e);
         }
+        let on = engine.as_ref().map_or(String::new(), |e| if e.fell_back { " on the CPU (GPU unavailable)".to_string() } else { format!(" on {}", e.desc) });
+        phase(&format!("running the models{on}"), todo.len());
         let eng = engine.as_mut().expect("just loaded");
         let (size, stride) = (eng.detector.image_size(), eng.detector.stride());
         let next = AtomicUsize::new(0);
@@ -348,6 +472,10 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
             }
             drop(tx);
             for (done, (path, prepared)) in rx.into_iter().enumerate() {
+                // stopping drops the queue, so the readers stop too; what's labelled is in the store
+                if stop_asked() {
+                    break;
+                }
                 let outcome = prepared.and_then(|pr| {
                     if let Some(raw) = store.raw(&pr.sha).cloned() {
                         return Ok((pr, Some(raw), true)); // same content seen under another name
@@ -373,10 +501,11 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
                         }
                     }
                     Err(e) => {
-                        eprintln!("\nERROR  {}: {e:#}", path.display());
+                        problem(format!("ERROR  {}: {e:#}", path.display()));
                         failed += 1;
                     }
                 }
+                tick();
                 if last_report.elapsed().as_secs_f64() > 2.0 || done + 1 == todo.len() {
                     let rate = (done + 1) as f64 / started.elapsed().as_secs_f64();
                     let eta = (todo.len() - done - 1) as f64 / rate.max(1e-9);
@@ -388,6 +517,9 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
             eprintln!();
             Ok(())
         })?;
+        if stop_asked() {
+            bail!(STOPPED);
+        }
     }
 
     if args.labels_only {
@@ -420,6 +552,7 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
     }
 
     if !args.dry_run {
+        phase("placing photos in event folders", 0);
         std::fs::create_dir_all(out_dir)?;
         store.save(&labels, &shas)?;
         let mut placer = Placer::new(out_dir, &args.link_mode)?;
@@ -512,6 +645,13 @@ pub mod tests {
 
     pub fn label_args() -> crate::config::LabelArgs {
         T::parse_from(["t"]).l
+    }
+
+    /// The review app's backend sorts many times in one process.
+    #[test]
+    fn one_ort_environment_reused() {
+        ort_env().unwrap();
+        ort_env().unwrap();
     }
 
     #[test]

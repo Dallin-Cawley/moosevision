@@ -83,3 +83,70 @@ export interface ExportResult {
   applied: ApplyResult | null
   meta: Meta
 }
+
+/** A photos folder and the output folder it's sorted into. Kept in the backend's database. */
+export interface Workspace {
+  id: number
+  name: string
+  /** photo folders, separated by ';' */
+  photos: string
+  out: string
+  /** several "Site N" folders, each sorted into <out>/Site N */
+  per_site: boolean
+  labels: string | null
+  created: string
+  /** when it was last opened, or null if never */
+  opened: string | null
+}
+
+/** How far opening a workspace has got. */
+export interface Opening {
+  id: number
+  phase: string
+  done: number
+  total: number
+  /** why it failed, if it did */
+  error: string | null
+}
+
+/** moosevision sorting a workspace: running the models where needed, then placing the photos. */
+export interface Job {
+  workspace: number
+  started: string
+  running: boolean
+  phase: string
+  done: number
+  total: number
+  /** seconds spent in this phase */
+  secs: number
+  /** asked to stop, not stopped yet */
+  stopping: boolean
+  /** problems along the way (photos that couldn't be read, …) */
+  notes: string[]
+  /** how it went, when it ended without failing */
+  report?: { code: number; summaries: string[]; skipped: number }
+  /** why it failed or stopped */
+  error?: string
+  stopped?: boolean
+}
+
+export interface WorkspaceStatus {
+  workspaces: Workspace[]
+  /** the open workspace's id */
+  current: number | null
+  opening: Opening | null
+  /** the latest sort: running, or how it ended */
+  job: Job | null
+  home: string | null
+  db: string
+}
+
+export interface FolderListing {
+  path: string
+  parent: string | null
+  dirs: string[]
+  /** photos directly in this folder (not in its subfolders) */
+  images: number
+  /** where a workspace for this folder puts its output unless told otherwise */
+  default_out: string
+}

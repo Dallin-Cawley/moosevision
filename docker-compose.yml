@@ -1,43 +1,72 @@
 # moosevision in Docker. Configure in .env (copy .env.example).
 #
-# Review and correct labels in a browser (moose-review):
 #   docker compose up -d --build            # then open http://localhost:8765
-#   docker compose logs -f backend          # what it loaded
+#   docker compose logs -f backend          # what it's doing
 #   docker compose down                     # stop
 #
-# Sort photos into event folders (runs the models, on the CPU):
-#   docker compose run --rm sort            # sort
-#   docker compose run --rm sort doctor     # check the setup
+# Everything happens in the app: pick a workspace, run moosevision on it (the models, on the CPU),
+# check and correct the labels, apply them to the event folders, export.
+#
+#   docker compose exec backend moosevision doctor   # check the engine, GPU and models
+#
+# The GPU is the default: the backend image runs the models on an Intel GPU through OpenVINO, and
+# falls back to the CPU only when it can't (no GPU passed in, or its driver fails; the app says so).
+# The container gets the GPU from docker-compose.intel-gpu.yml, which COMPOSE_FILE in .env adds:
+# scripts/detect-gpu.sh finds the GPU and writes that. Explicitly:
+#   docker compose -f docker-compose.yml -f docker-compose.intel-gpu.yml up -d --build
+#
+# The models (MegaDetector + BioCLIP as ONNX, about 900 MB) are made once, into MODELS_DIR
+# (default ./models), by the `models` service from moosevision-ml (a git submodule):
+#   scripts/install-models.sh                        # or: docker compose --profile setup run --rm models
 #
 # Photos and output are mounted at the SAME paths inside the containers as on the host: the label
 # store and the event folders' links name photos by their full host path, so they work outside too.
-
-x-moosevision: &moosevision
-  build: ./moosevision-rs
-  image: moosevision:local
-  init: true                            # stop promptly on `docker compose down`
-  user: "${UID:-1000}:${GID:-1000}"     # files are written as you, not root
-  env_file:
-    - path: .env                        # every MOOSEVISION_* setting, shared by sort and review
-      required: false
-  volumes:
-    - ${PHOTOS_DIR:?Set PHOTOS_DIR in .env}:${PHOTOS_DIR}:ro
-    - ${OUTPUT_DIR:?Set OUTPUT_DIR in .env}:${OUTPUT_DIR}
-    - ${MODELS_DIR:?Set MODELS_DIR in .env}:/models:ro
-    - /etc/localtime:/etc/localtime:ro  # "labelled at" times in local time
+# The app can only open workspaces inside those mounted folders.
 
 services:
-  # `moosevision serve`: the API behind moose-review. Never runs the models (only reads
-  # manifest.json from the models folder). Not published to the host.
+  # `moosevision serve`: the API behind moose-review. Sorts workspaces when the app asks (running
+  # the models), and keeps its workspaces in a SQLite database under DATA_DIR. Not published to the host.
   backend:
-    <<: *moosevision
+    build:
+      context: ./moosevision-rs
+      args:
+        ENGINE: ${MOOSEVISION_ENGINE:-openvino}   # openvino: GPU, else CPU | cpu: CPU only (smaller image)
+    image: moosevision:${MOOSEVISION_ENGINE:-openvino}
     command: ["serve"]
+    init: true                            # stop promptly on `docker compose down`
+    user: "${UID:-1000}:${GID:-1000}"     # files are written as you, not root
+    env_file:
+      - path: .env                        # every MOOSEVISION_* setting
+        required: false
     environment:
-      MOOSEVISION_INPUT: ${PHOTOS_DIR}
+      MOOSEVISION_INPUT: ${PHOTOS_DIR}    # opened as a workspace at start
       MOOSEVISION_OUTPUT: ${OUTPUT_DIR}
       MOOSEVISION_MODELS: /models
       MOOSEVISION_LISTEN: 0.0.0.0:8080
+      MOOSEVISION_DB: /data/moosevision.db   # workspaces + what's known about each photo file
+      HOME: ${PHOTOS_DIR}                 # where the app's folder browser starts
+    volumes:
+      - ${PHOTOS_DIR:?Set PHOTOS_DIR in .env}:${PHOTOS_DIR}:ro
+      - ${OUTPUT_DIR:?Set OUTPUT_DIR in .env}:${OUTPUT_DIR}
+      - ${MODELS_DIR:-./models}:/models:ro  # made by the `models` service below
+      # the database. A folder that belongs to you (UID/GID): ./data is in the repository for that;
+      # make your own first if you set DATA_DIR, or Docker makes it as root and the backend can't write it.
+      - ${DATA_DIR:-./data}:/data
+      - /etc/localtime:/etc/localtime:ro  # "labelled at" times in local time
     restart: unless-stopped
+
+  # Makes the models into MODELS_DIR, the folder the backend reads (a bind mount both share).
+  # Which models and species: moosevision-ml/configs/default.yaml. Only started on request:
+  #   docker compose --profile setup run --rm models               # everything
+  #   docker compose --profile setup run --rm models --text-only   # after adding species
+  models:
+    profiles: [setup]
+    build: ./moosevision-ml
+    image: moosevision-models:local
+    user: "${UID:-1000}:${GID:-1000}"   # the models belong to you
+    volumes:
+      - ${MODELS_DIR:-./models}:/models
+      - models-cache:/cache               # downloaded weights, so a second export reuses them
 
   # moose-review, the Vue app on nginx, which passes /api/ on to the backend.
   frontend:
@@ -48,11 +77,5 @@ services:
       - "127.0.0.1:${PORT:-8765}:80"    # this machine only, not the network
     restart: unless-stopped
 
-  # `moosevision sort` (and `doctor`): only started by `docker compose run`.
-  sort:
-    <<: *moosevision
-    profiles: [tools]
-    environment:
-      MOOSEVISION_INPUT: ${PHOTOS_DIR}
-      MOOSEVISION_OUTPUT: ${OUTPUT_DIR}
-      MOOSEVISION_MODELS: /models
+volumes:
+  models-cache:

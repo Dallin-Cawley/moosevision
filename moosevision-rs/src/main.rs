@@ -6,6 +6,7 @@
 
 mod camtz;
 mod config;
+mod db;
 mod doctor;
 mod exiftime;
 mod export;

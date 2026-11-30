@@ -101,6 +101,17 @@ fn execution_provider(plan: &Plan) -> Option<ort::ep::ExecutionProviderDispatch>
         Provider::Cuda => Some(ort::ep::CUDA::default().with_device_id(_dev).build()),
         #[cfg(feature = "migraphx")]
         Provider::MiGraphX => Some(ort::ep::MIGraphX::default().with_device_id(_dev).build()),
+        #[cfg(feature = "openvino")]
+        Provider::OpenVino => {
+            let mut ov = ort::ep::OpenVINO::default().with_device_type(&plan.device);
+            if let Some(dir) = &plan.cache_dir {
+                ov = ov.with_cache_dir(dir.display());
+            }
+            if !plan.precision.is_empty() && !plan.device.starts_with("CPU") {
+                ov = ov.with_precision(&plan.precision);
+            }
+            Some(ov.build())
+        }
         _ => None,
     }
 }

@@ -19,14 +19,32 @@ function set(patch: Partial<Filters>) {
 const active = computed(() => Object.keys(toQuery(filters.value)).length > 0)
 
 const shown = computed(() => select(store.photos, filters.value))
+
+// A workspace can hold hundreds of thousands of photos: tiles are drawn a batch at a time, more as
+// you scroll down. Filters, counts and selection still cover every photo shown.
+const BATCH = 300
+const limit = ref(BATCH)
+watch(filters, () => (limit.value = BATCH))
+const drawn = computed(() => shown.value.slice(0, limit.value))
+const siteTotals = computed(() => {
+  const n = new Map<string, number>()
+  for (const p of shown.value) n.set(p.site ?? 'Photos', (n.get(p.site ?? 'Photos') ?? 0) + 1)
+  return n
+})
 const groups = computed(() => {
   const out: { site: string; photos: Photo[] }[] = []
-  for (const p of shown.value) {
+  for (const p of drawn.value) {
     const site = p.site ?? 'Photos'
     if (out.at(-1)?.site !== site) out.push({ site, photos: [] })
     out.at(-1)!.photos.push(p)
   }
   return out
+})
+const more = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | undefined
+watch(more, (el, old) => {
+  if (old) observer?.unobserve(old)
+  if (el) observer?.observe(el)
 })
 const lookCount = computed(() => shown.value.filter(needsLook).length)
 
@@ -101,13 +119,23 @@ function onKey(e: KeyboardEvent) {
 // back from the label page: show the photo you were on
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
+  observer = new IntersectionObserver((e) => {
+    if (e.some((x) => x.isIntersecting)) limit.value += BATCH
+  }, { rootMargin: '1500px' })
+  if (more.value) observer.observe(more.value)
   const at = route.hash.match(/^#p(\d+)$/)
   if (at) {
+    // draw far enough to reach that photo
+    const i = shown.value.findIndex((p) => p.id === Number(at[1]))
+    if (i >= limit.value) limit.value = i + BATCH
     await nextTick()
     document.getElementById(`p${at[1]}`)?.scrollIntoView({ block: 'center' })
   }
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  observer?.disconnect()
+})
 
 const badge = (p: Photo) =>
   p.source === 'manual'
@@ -177,7 +205,7 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
   <p v-if="!shown.length" class="empty hint">No photos match these filters.</p>
 
   <section v-for="g in groups" :key="g.site" class="group">
-    <h2 v-if="groups.length > 1 || g.site !== 'Photos'">{{ g.site }} <span class="hint">{{ g.photos.length }}</span></h2>
+    <h2 v-if="groups.length > 1 || g.site !== 'Photos'">{{ g.site }} <span class="hint">{{ siteTotals.get(g.site) }}</span></h2>
     <div class="grid">
       <button
         v-for="p in g.photos"
@@ -199,6 +227,9 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
     </div>
   </section>
 
+  <div v-if="limit < shown.length" ref="more" class="more hint">
+    Showing {{ drawn.length.toLocaleString() }} of {{ shown.length.toLocaleString() }} · more as you scroll
+  </div>
   <aside v-if="selected.size" class="bulk card">
     <div class="row">
       <strong>{{ selected.size }} selected</strong>
@@ -255,4 +286,5 @@ h2 { font-size: 15px; font-weight: 600; margin: 18px 0 8px; }
   box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
 }
 .actions { flex-wrap: wrap; }
+.more { padding: 24px 16px 48px; text-align: center; }
 </style>

@@ -1,0 +1,3 @@
+[submodule "moosevision-ml"]
+	path = moosevision-ml
+	url = ../moosevision-ml.git

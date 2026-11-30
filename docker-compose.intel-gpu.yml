@@ -1,0 +1,17 @@
+# The backend on an Intel GPU (Arc, or the Xe graphics of Core Ultra / Lunar Lake), through OpenVINO.
+# Added by COMPOSE_FILE in .env, which scripts/detect-gpu.sh sets when it finds such a GPU:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.intel-gpu.yml
+#   MOOSEVISION_ENGINE=openvino
+#   RENDER_GID=<group of /dev/dri/renderD*>
+# Check: docker compose exec backend moosevision doctor   (should say "GPU: GPU via OpenVINO")
+services:
+  backend:
+    devices:
+      - /dev/dri:/dev/dri                 # the GPU (no extra Docker runtime needed for Intel)
+    group_add:
+      - "${RENDER_GID:?run scripts/detect-gpu.sh: RENDER_GID is the group that may use /dev/dri/renderD*}"
+    environment:
+      MOOSEVISION_PROVIDERS: openvino,cpu
+      MOOSEVISION_GPU: ${MOOSEVISION_GPU:-auto}            # auto = the GPU; or GPU.0, GPU.1, …
+      # OpenVINO compiles the models for the GPU on first use (tens of seconds); keep the result
+      MOOSEVISION_OPENVINO_CACHE: /data/openvino-cache

@@ -16,12 +16,22 @@ pub struct EngineArgs {
     pub models: PathBuf,
 
     /// Engines to try, in order; ones not built into this binary or not working are skipped.
-    #[arg(long, env = "MOOSEVISION_PROVIDERS", value_delimiter = ',', default_value = "cuda,migraphx,directml,cpu")]
+    #[arg(long, env = "MOOSEVISION_PROVIDERS", value_delimiter = ',', default_value = "cuda,migraphx,directml,openvino,cpu")]
     pub providers: Vec<String>,
 
     /// GPU to use: `auto` (the card with the most video memory), a number, or part of its name.
+    /// OpenVINO: `auto` (the GPU), `npu`, a number, or an OpenVINO device such as `GPU.1`.
     #[arg(long, env = "MOOSEVISION_GPU", default_value = "auto")]
     pub gpu: String,
+
+    /// OpenVINO keeps the models it compiled for the GPU here, so later starts are quicker.
+    #[arg(long, env = "MOOSEVISION_OPENVINO_CACHE")]
+    pub openvino_cache: Option<PathBuf>,
+
+    /// OpenVINO's number precision on the GPU: FP32 (the same results as the CPU) or FP16 (faster;
+    /// a close call between two species can come out the other way).
+    #[arg(long, env = "MOOSEVISION_OPENVINO_PRECISION", default_value = "FP32", value_parser = ["FP32", "FP16", "ACCURACY"])]
+    pub openvino_precision: String,
 }
 
 /// How model output becomes labels. Changing these never re-runs a model.
@@ -81,7 +91,8 @@ pub struct LabelArgs {
 #[derive(Args, Debug, Clone)]
 pub struct SortArgs {
     /// Photo folders or files. In the environment, separate several with `;`.
-    #[arg(env = "MOOSEVISION_INPUT", value_delimiter = ';', required = true)]
+    /// (`serve` doesn't need them: the app opens workspaces of its own.)
+    #[arg(env = "MOOSEVISION_INPUT", value_delimiter = ';')]
     pub inputs: Vec<PathBuf>,
 
     /// Output folder.

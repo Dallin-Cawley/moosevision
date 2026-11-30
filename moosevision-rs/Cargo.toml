@@ -19,8 +19,10 @@ hex = "0.4.3"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 indexmap = { version = "2.14.2", features = ["serde"] }
 kamadak-exif = "0.6.2"
-# Static ONNX Runtime downloaded at build time (no ndarray; tensors are built from slices).
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-31"] }
+# ONNX Runtime (no ndarray; tensors are built from slices). How it's linked is a feature below:
+# `bundled` (default) downloads a static build at build time; `openvino` loads one at run time.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 same-file = "1.0.6"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -36,10 +38,16 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphi
 
 # GPU engines compiled in. Windows builds use `directml` (any GPU); Linux builds may add `cuda` or `migraphx`.
 [features]
-default = []
-directml = ["ort/directml"]
-cuda = ["ort/cuda"]
-migraphx = ["ort/migraphx"]
+default = ["bundled"]
+# ONNX Runtime downloaded at build time and linked statically (CPU, and the GPU engines below)
+bundled = ["ort/download-binaries", "ort/tls-native", "ort/copy-dylibs", "ort/api-31"]
+directml = ["bundled", "ort/directml"]
+cuda = ["bundled", "ort/cuda"]
+migraphx = ["bundled", "ort/migraphx"]
+# Intel GPUs and NPUs (and CPUs) through OpenVINO. Build with `--no-default-features --features openvino`;
+# ONNX Runtime is loaded at run time (ORT_DYLIB_PATH) from the onnxruntime-openvino 1.24 build, which
+# speaks ONNX Runtime API 24. See Dockerfile (ENGINE=openvino).
+openvino = ["ort/load-dynamic", "ort/openvino", "ort/api-24"]
 
 [profile.release]
 lto = "thin"

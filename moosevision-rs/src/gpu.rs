@@ -1,9 +1,12 @@
 //! Pick the inference engine and GPU, the same way on every platform (port of `onnx/gpus.py`).
 //!
 //! The first engine in `MOOSEVISION_PROVIDERS` that is built into this binary is used:
-//! CUDA (NVIDIA), MIGraphX (AMD on Linux), DirectML (any GPU on Windows), else the CPU.
+//! CUDA (NVIDIA), MIGraphX (AMD on Linux), DirectML (any GPU on Windows), OpenVINO (Intel GPUs
+//! and NPUs), else the CPU.
 //! `MOOSEVISION_GPU` picks the GPU: `auto` = the card with the most dedicated video memory
 //! (never the integrated GPU or Windows' software renderer), a number, or part of its name.
+//! With OpenVINO it names the device: `auto` = the GPU, `npu`, a number (`GPU.<n>`), or any
+//! OpenVINO device string (`GPU.1`, `AUTO:GPU,CPU`, …).
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Adapter {
@@ -29,6 +32,7 @@ pub enum Provider {
     Cuda,
     MiGraphX,
     DirectML,
+    OpenVino,
     Cpu,
 }
 
@@ -38,6 +42,7 @@ impl Provider {
             "cuda" => Some(Provider::Cuda),
             "migraphx" => Some(Provider::MiGraphX),
             "directml" | "dml" => Some(Provider::DirectML),
+            "openvino" | "ov" => Some(Provider::OpenVino),
             "cpu" => Some(Provider::Cpu),
             _ => None,
         }
@@ -48,6 +53,7 @@ impl Provider {
             Provider::Cuda => "CUDA",
             Provider::MiGraphX => "MIGraphX",
             Provider::DirectML => "DirectML",
+            Provider::OpenVino => "OpenVINO",
             Provider::Cpu => "CPU",
         }
     }
@@ -58,6 +64,7 @@ impl Provider {
             Provider::Cuda => cfg!(feature = "cuda"),
             Provider::MiGraphX => cfg!(feature = "migraphx"),
             Provider::DirectML => cfg!(feature = "directml"),
+            Provider::OpenVino => cfg!(feature = "openvino"),
             Provider::Cpu => true,
         }
     }
@@ -67,7 +74,25 @@ impl Provider {
 pub struct Plan {
     pub provider: Provider,
     pub device_id: i32,
+    /// OpenVINO's device (`GPU`, `NPU`, `GPU.1`, …); empty for the other engines
+    pub device: String,
+    /// OpenVINO: where compiled models are kept between runs
+    pub cache_dir: Option<std::path::PathBuf>,
+    /// OpenVINO: FP32, FP16 or ACCURACY (empty: OpenVINO's default for the device)
+    pub precision: String,
     pub description: String,
+}
+
+/// `MOOSEVISION_GPU` as an OpenVINO device: `auto` the GPU, `npu`, `cpu`, a number `GPU.<n>`, else as given.
+pub fn openvino_device(setting: &str) -> String {
+    let s = setting.trim();
+    match s.to_lowercase().as_str() {
+        "" | "auto" | "gpu" => "GPU".into(),
+        "npu" => "NPU".into(),
+        "cpu" => "CPU".into(),
+        n if n.parse::<u32>().is_ok() => format!("GPU.{n}"),
+        _ => s.to_uppercase(),
+    }
 }
 
 pub fn choose_adapter<'a>(setting: &str, adapters: &'a [Adapter]) -> Option<&'a Adapter> {
@@ -92,7 +117,7 @@ pub fn plan(wanted: &[String], gpu: &str, adapters: &[Adapter]) -> Result<Plan, 
             Provider::Cpu => break,
             Provider::DirectML => match choose_adapter(gpu, adapters) {
                 Some(a) => {
-                    return Ok(Plan { provider: p, device_id: a.index, description: format!("GPU: {a} via DirectML (device {})", a.index) });
+                    return Ok(Plan { provider: p, device_id: a.index, device: String::new(), cache_dir: None, precision: String::new(), description: format!("GPU: {a} via DirectML (device {})", a.index) });
                 }
                 None if explicit => {
                     let names: Vec<String> = adapters.iter().map(|a| format!("{}: {}", a.index, a.name)).collect();
@@ -105,11 +130,17 @@ pub fn plan(wanted: &[String], gpu: &str, adapters: &[Adapter]) -> Result<Plan, 
             },
             Provider::Cuda | Provider::MiGraphX => {
                 let dev = gpu.trim().parse::<i32>().unwrap_or(0);
-                return Ok(Plan { provider: p, device_id: dev, description: format!("GPU: device {dev} via {}", p.name()) });
+                return Ok(Plan { provider: p, device_id: dev, device: String::new(), cache_dir: None, precision: String::new(), description: format!("GPU: device {dev} via {}", p.name()) });
+            }
+            Provider::OpenVino => {
+                let device = openvino_device(gpu);
+                let what = if device.starts_with("NPU") { "NPU" } else if device.starts_with("GPU") { "GPU" } else { "device" };
+                let description = format!("{what}: {device} via OpenVINO");
+                return Ok(Plan { provider: p, device_id: 0, device, cache_dir: None, precision: String::new(), description });
             }
         }
     }
-    Ok(Plan { provider: Provider::Cpu, device_id: 0, description: "CPU".into() })
+    Ok(Plan { provider: Provider::Cpu, device_id: 0, device: String::new(), cache_dir: None, precision: String::new(), description: "CPU".into() })
 }
 
 /// GPUs as DirectML numbers them (DXGI enumeration order). Empty on other platforms.
@@ -175,6 +206,15 @@ mod tests {
         assert_eq!(choose_adapter("4070", &a).unwrap().index, 1);
         assert!(choose_adapter("Arc", &a).is_none());
         assert!(choose_adapter("auto", &a[2..]).is_none());
+    }
+
+    #[test]
+    fn openvino_devices() {
+        assert_eq!(openvino_device("auto"), "GPU");
+        assert_eq!(openvino_device("NPU"), "NPU");
+        assert_eq!(openvino_device("1"), "GPU.1");
+        assert_eq!(openvino_device("auto:gpu,cpu"), "AUTO:GPU,CPU");
+        assert_eq!(Provider::parse("OpenVINOExecutionProvider"), Some(Provider::OpenVino));
     }
 
     #[test]

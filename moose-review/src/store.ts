@@ -1,13 +1,17 @@
 // The catalogue, shared by every page, and the actions that change it.
 
 import { reactive } from 'vue'
-import { api } from './api'
-import type { ApplyResult, Changes, ExportResult, Meta, Photo } from './types'
+import { api, ApiError } from './api'
+import type { ApplyResult, Changes, ExportResult, Meta, Photo, Workspace, WorkspaceStatus } from './types'
 
 export const store = reactive({
   meta: null as Meta | null,
   photos: [] as Photo[],
   loadError: '',
+  /** the backend has no workspace open */
+  noWorkspace: false,
+  /** the workspaces, the open one, and the one being opened */
+  ws: null as WorkspaceStatus | null,
   /** what's running: '', 'apply' or 'export' */
   busy: '',
   /** the latest notice, with `error` for failures */
@@ -24,9 +28,14 @@ export function load(force = false): Promise<void> {
         store.meta = c.meta
         store.photos = c.photos
         store.loadError = ''
+        store.noWorkspace = false
       })
       .catch((e: Error) => {
-        store.loadError = e.message
+        store.meta = null
+        store.photos = []
+        // 409: nothing is open yet, which isn't a failure
+        store.noWorkspace = e instanceof ApiError && e.status === 409
+        store.loadError = store.noWorkspace ? '' : e.message
         loading = null
       })
   }
@@ -117,4 +126,137 @@ export async function exportAll(zip: boolean): Promise<void> {
 export function unusedCustom(): Set<string> {
   const used = new Set(store.photos.filter((p) => p.source === 'manual').flatMap((p) => p.labels))
   return new Set((store.meta?.custom ?? []).filter((c) => !used.has(c)))
+}
+
+// ------------------------------------------------------------ workspaces
+
+export function currentWorkspace(): Workspace | null {
+  const ws = store.ws
+  return ws?.workspaces.find((w) => w.id === ws.current) ?? null
+}
+
+export function openingWorkspace(): Workspace | null {
+  const ws = store.ws
+  return ws?.workspaces.find((w) => w.id === ws.opening?.id) ?? null
+}
+
+let following = false
+
+/** Called when another workspace becomes the open one (its photos are in the store by then). */
+let onSwitch: () => void = () => {}
+export function whenSwitched(f: () => void) {
+  onSwitch = f
+}
+
+const opening = (ws: WorkspaceStatus | null) => !!ws?.opening && !ws.opening.error
+const sorting = (ws: WorkspaceStatus | null) => !!ws?.job?.running
+
+/** Keep `store.ws` up to date while a workspace opens or moosevision sorts; load the photos again
+ * when a workspace (re)opens, and say how a sort ended. */
+async function follow() {
+  if (following) return
+  following = true
+  try {
+    while (opening(store.ws) || sorting(store.ws)) {
+      await new Promise((r) => setTimeout(r, 500))
+      const before = store.ws!
+      store.ws = await api.workspaces()
+      if (sorting(before) && !sorting(store.ws)) sortEnded()
+      // a workspace finished opening (after a sort it's reopened, maybe between two looks)
+      const opened = (opening(before) || sorting(before)) && !opening(store.ws) && !sorting(store.ws)
+      if (opened && !store.ws.opening && store.ws.current !== null) {
+        await load(true)
+        onSwitch()
+      }
+    }
+    const err = store.ws?.opening?.error
+    if (err) notify(`Couldn't open ${openingWorkspace()?.name ?? 'the workspace'}: ${err}`, true)
+  } catch (e) {
+    notify(`Lost track of the backend: ${(e as Error).message}`, true)
+  } finally {
+    following = false
+  }
+}
+
+function sortEnded() {
+  const j = store.ws?.job
+  if (!j) return
+  const notes = j.notes.length ? ['', ...j.notes] : []
+  if (j.stopped) notify('Sorting stopped. The photos labelled so far are kept; the folders weren\'t changed.', false, notes)
+  else if (j.error) notify(`Sorting failed: ${j.error}`, true, notes)
+  else if (j.report)
+    notify(j.report.code ? 'Sorted, with problems: see below' : 'Sorted: moosevision labelled the photos and filed them in event folders.', j.report.code !== 0, [
+      ...j.report.summaries,
+      ...notes,
+    ])
+}
+
+/** Run moosevision on the open workspace: the models label photos without a result yet. */
+export async function startSort(): Promise<void> {
+  try {
+    store.ws = await api.sort()
+    void follow()
+  } catch (e) {
+    notify(`Not started: ${(e as Error).message}`, true)
+  }
+}
+
+export async function stopSort(): Promise<void> {
+  try {
+    store.ws = await api.stopSort()
+  } catch (e) {
+    notify(`Not stopped: ${(e as Error).message}`, true)
+  }
+}
+
+/** Fetch the workspaces; follow one that's being opened. */
+export async function loadWorkspaces(): Promise<WorkspaceStatus | null> {
+  try {
+    store.ws = await api.workspaces()
+    if (opening(store.ws) || sorting(store.ws)) void follow()
+    return store.ws
+  } catch (e) {
+    store.loadError = (e as Error).message
+    return null
+  }
+}
+
+export async function openWorkspace(id: number): Promise<void> {
+  try {
+    store.ws = await api.openWorkspace(id)
+    void follow()
+  } catch (e) {
+    notify(`Not opened: ${(e as Error).message}`, true)
+  }
+}
+
+/** Make a workspace for a photos folder and open it. Returns false if it failed (and says why). */
+export async function addWorkspace(photos: string, out?: string, name?: string): Promise<boolean> {
+  try {
+    const r = await api.addWorkspace(photos, out || undefined, name || undefined)
+    store.ws = r.status
+    await openWorkspace(r.workspace.id)
+    return true
+  } catch (e) {
+    notify(`Workspace not made: ${(e as Error).message}`, true)
+    return false
+  }
+}
+
+export async function renameWorkspace(id: number, name: string): Promise<void> {
+  try {
+    store.ws = await api.renameWorkspace(id, name)
+  } catch (e) {
+    notify(`Not renamed: ${(e as Error).message}`, true)
+  }
+}
+
+export async function forgetWorkspace(id: number): Promise<void> {
+  const wasOpen = store.ws?.current === id
+  try {
+    store.ws = await api.forgetWorkspace(id)
+    if (wasOpen) await load(true)
+  } catch (e) {
+    notify(`Not removed: ${(e as Error).message}`, true)
+  }
 }

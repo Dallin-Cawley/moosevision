@@ -1,0 +1,3 @@
+# the app database (moosevision.db) lives here when run with docker compose
+*
+!.gitignore

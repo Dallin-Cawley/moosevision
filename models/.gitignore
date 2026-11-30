@@ -1,0 +1,3 @@
+# the ONNX models (made by scripts/install-models.sh) live here by default
+*
+!.gitignore

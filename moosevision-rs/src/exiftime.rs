@@ -1,17 +1,25 @@
 //! Capture time from EXIF: DateTimeOriginal, else DateTime (file dates are never used).
 
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufRead, BufReader, Cursor, Seek};
 use std::path::Path;
 
 use chrono::NaiveDateTime;
 use exif::{In, Tag, Value};
 
 pub fn capture_time(path: &Path) -> Option<NaiveDateTime> {
-    let mut reader = BufReader::new(File::open(path).ok()?);
+    capture_time_from(&mut BufReader::new(File::open(path).ok()?))
+}
+
+/// The same, from a photo already read into memory.
+pub fn capture_time_bytes(bytes: &[u8]) -> Option<NaiveDateTime> {
+    capture_time_from(&mut Cursor::new(bytes))
+}
+
+fn capture_time_from<R: BufRead + Seek>(reader: &mut R) -> Option<NaiveDateTime> {
     // Tolerant, like Pillow: some cameras write a slightly malformed IFD chain
     // ("Unexpected next IFD"); keep the fields that did parse.
-    let exif = match exif::Reader::new().continue_on_error(true).read_from_container(&mut reader) {
+    let exif = match exif::Reader::new().continue_on_error(true).read_from_container(reader) {
         Ok(e) => e,
         Err(e) => e.distill_partial_result(|_| {}).ok()?,
     };

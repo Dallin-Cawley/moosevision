@@ -33,15 +33,34 @@ host) and `frontend` (this app on nginx, on `127.0.0.1:PORT`, passing `/api/` on
   `MOOSEVISION_*` settings you sort with in `.env` (e.g. `MOOSEVISION_PER_SITE=true`,
   `MOOSEVISION_IGNORE_SPECIES`), so the review app files photos the same way.
 - Photos are mounted read-only, at the same paths as on the host (the store and the folders' links
-  use host paths). The backend never runs the models: `MODELS_DIR` is only read for `manifest.json`,
-  to tell which stored results are current.
-- Photos added after the backend started appear after `docker compose restart backend`. Photos that
-  moosevision hasn't labelled yet can still be labelled by hand.
+  use host paths). The app can only open workspaces inside the mounted folders.
+- The database (workspaces, and each photo file's hash and capture time) is in `DATA_DIR`
+  (default `./data`, which belongs to you; make your own folder first if you set another).
+- Photos added later appear when the workspace is opened again, or after a run of moosevision.
+  Photos that moosevision hasn't labelled yet can still be labelled by hand.
+
+## Workspaces
+
+The app works in one **workspace** at a time: a photos folder and the output folder it's sorted into.
+Pick **Pick a workspace** (or the workspace's name) in the header to open another one or make a new
+one: browse to the photos folder, and the output folder defaults to `<photos>-sorted` next to it. A
+folder of `Site N` folders is sorted one site at a time, as with `--per-site`.
+
+Workspaces are kept in a SQLite database (`~/.local/share/moosevision/moosevision.db`; `--db` /
+`MOOSEVISION_DB` to put it elsewhere), with each photo file's SHA-256 and capture time. So a photo is
+read in full only the first time a workspace is opened; after that, opening it takes seconds. Labels
+are not in the database: they stay in the output folder's `labels.jsonl`, which `moosevision sort`
+shares. Forgetting a workspace leaves its photos, output folder and labels as they are.
+
+Started with a photos folder (on the command line or `MOOSEVISION_INPUT`, as in Docker), the backend
+makes that a workspace and opens it. Started without one, it opens the workspace used last.
 
 ## Run it without Docker
 
 ```bash
-# 1. the backend, with the same settings you sort with
+# 1. the backend (pick the photos in the app), with the same settings you sort with
+moosevision serve --models /path/to/models
+#    or straight into a workspace for these photos
 moosevision serve "/photos/Moose Cameras" -o /sorted --per-site --models /path/to/models
 # 2a. the app, for development (http://localhost:5173, reloads as you edit)
 npm install && npm run dev
@@ -99,6 +118,20 @@ Turn on "next skips photos labelled by hand" to work through only what's left.
 spaces turned into `_`. They're kept in `labels.vocab.json` in the output folder. One that no photo
 uses can be removed (×). An event with one of them is named after it after the usual animals
 (`moose-deer-bobcat`).
+
+## Running moosevision
+
+**Run moosevision** (in the header, with the number of photos that have no result yet) does what
+`moosevision sort` does, as a background job of the backend: the models label every photo without a
+result from the current models (a photo you labelled by hand is skipped: your labels win), then every
+photo is filed into event folders. A bar shows how far it's got and how long is left; **Stop** ends it
+early, keeping every photo labelled so far (the folders are left as they were). Labels can't be changed
+while it runs. When it's done, the workspace is read again, so new photos and results show up.
+
+It needs the models (`MODELS_DIR` / `--models`). On a CPU it can take many hours for a big collection: the bar shows the actual pace.
+
+The API: `POST /api/sort` starts it, `POST /api/sort/stop` stops it, and `job` in
+`GET /api/workspaces` says how far it's got (or how it ended).
 
 ## Apply and export
 

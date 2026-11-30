@@ -12,7 +12,7 @@ use crate::models::{Manifest, make_session};
 
 pub fn run(args: DoctorArgs) -> Result<u8> {
     println!("system      {} {}, moosevision {}", std::env::consts::OS, std::env::consts::ARCH, env!("CARGO_PKG_VERSION"));
-    let built: Vec<&str> = [Provider::Cuda, Provider::MiGraphX, Provider::DirectML, Provider::Cpu]
+    let built: Vec<&str> = [Provider::Cuda, Provider::MiGraphX, Provider::DirectML, Provider::OpenVino, Provider::Cpu]
         .into_iter()
         .filter(|p| p.compiled())
         .map(Provider::name)
@@ -23,7 +23,11 @@ pub fn run(args: DoctorArgs) -> Result<u8> {
         println!("gpu         {}: {a}{}", a.index, if a.software { " [software]" } else { "" });
     }
     let plan = match gpu::plan(&args.engine.providers, &args.engine.gpu, &adapters) {
-        Ok(p) => p,
+        Ok(mut p) => {
+            p.cache_dir = args.engine.openvino_cache.clone();
+            p.precision = args.engine.openvino_precision.clone();
+            p
+        }
         Err(e) => {
             println!("will run on ERROR: {e}");
             return Ok(1);
@@ -58,7 +62,7 @@ pub fn run(args: DoctorArgs) -> Result<u8> {
 
     if let (true, Some(m)) = (args.benchmark, manifest) {
         println!("speed       MegaDetector, ms per image:");
-        let env = ort::init().with_name("moosevision-doctor").build()?;
+        let env = crate::sort::ort_env()?;
         let mut plans = vec![plan.clone()];
         if plan.provider == Provider::DirectML {
             plans = adapters

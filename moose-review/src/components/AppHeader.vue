@@ -1,9 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { applyToFolders, exportAll, store } from '../store'
+import { applyToFolders, currentWorkspace, exportAll, startSort, store } from '../store'
 
 const zip = ref(false)
 const meta = computed(() => store.meta)
+const workspace = computed(() => currentWorkspace())
+const sorting = computed(() => !!store.ws?.job?.running)
+/** photos without a result from the current models: the ones a sort runs the models on */
+const unlabelled = computed(() => store.photos.filter((p) => !p.model && p.source !== 'manual').length)
+
+function onSort() {
+  const n = unlabelled.value
+  const what = n
+    ? `moosevision runs its models on the ${n.toLocaleString()} photo(s) without a result yet. That can take a long time on a CPU; you can stop it, and what's done is kept.`
+    : 'Every photo has a result already, so no models run.'
+  if (confirm(`${what} Then the photos are filed into event folders, with your labels winning over moosevision's.`)) startSort()
+}
 const done = computed(() => (meta.value && meta.value.total ? (100 * meta.value.manual) / meta.value.total : 0))
 
 function onExport() {
@@ -17,6 +29,9 @@ function onExport() {
 <template>
   <header class="bar">
     <RouterLink to="/" class="brand">moose-review</RouterLink>
+    <RouterLink to="/workspaces" class="ws" :title="workspace ? `${workspace.photos}\n→ ${workspace.out}\nSwitch workspace` : 'Pick a workspace'">
+      {{ workspace ? workspace.name : 'Pick a workspace' }} <span aria-hidden="true">▾</span>
+    </RouterLink>
     <template v-if="meta">
       <div class="progress" :title="`${meta.manual} of ${meta.total} photos labelled by hand`">
         <span class="hint">{{ meta.manual }} / {{ meta.total }} labelled by hand</span>
@@ -27,15 +42,22 @@ function onExport() {
         {{ meta.pending ? `${meta.pending} change${meta.pending === 1 ? '' : 's'} not in the folders yet` : 'Folders up to date' }}
       </span>
       <button
+        :disabled="!!store.busy || sorting"
+        :title="unlabelled ? `Run the models on the ${unlabelled} photo(s) without a result, then file every photo into event folders` : 'File every photo into event folders'"
+        @click="onSort"
+      >
+        {{ sorting ? 'Sorting…' : 'Run moosevision' }}<span v-if="unlabelled && !sorting" class="count">{{ unlabelled.toLocaleString() }}</span>
+      </button>
+      <button
         class="primary"
-        :disabled="!!store.busy || !meta.pending"
+        :disabled="!!store.busy || sorting || !meta.pending"
         title="Re-sort the event folders, events.csv and results.jsonl from the labels. No models run."
         @click="applyToFolders"
       >
         {{ store.busy === 'apply' ? 'Applying…' : 'Apply to folders' }}
       </button>
       <span class="export">
-        <button :disabled="!!store.busy" title="Copies of the event folders with the labels embedded as XMP keywords" @click="onExport">
+        <button :disabled="!!store.busy || sorting" title="Copies of the event folders with the labels embedded as XMP keywords" @click="onExport">
           {{ store.busy === 'export' ? 'Exporting…' : 'Export with labels' }}
         </button>
         <label class="hint"><input v-model="zip" type="checkbox" /> zip</label>
@@ -50,8 +72,14 @@ function onExport() {
   padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 650; color: inherit; text-decoration: none; }
+.ws {
+  color: inherit; text-decoration: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--card); max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ws:hover { border-color: var(--accent); }
 .progress { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
 .track { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .track div { height: 100%; background: var(--accent); transition: width .2s; }
 .export { display: inline-flex; align-items: center; gap: 6px; }
+.count { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
 </style>

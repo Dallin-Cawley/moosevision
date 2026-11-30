@@ -1,4 +1,14 @@
-import type { ApplyResult, Catalog, Changes, ExportResult, Meta, Photo } from './types'
+import type { ApplyResult, Catalog, Changes, ExportResult, FolderListing, Meta, Photo, Workspace, WorkspaceStatus } from './types'
+
+/** An error from the backend, with its HTTP status (0: couldn't reach it). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message)
+  }
+}
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method }
@@ -10,10 +20,10 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   try {
     r = await fetch(url, init)
   } catch {
-    throw new Error("can't reach moosevision serve")
+    throw new ApiError("can't reach moosevision serve", 0)
   }
   const data = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error((data as { error?: string }).error || `${r.status} ${r.statusText}`)
+  if (!r.ok) throw new ApiError((data as { error?: string }).error || `${r.status} ${r.statusText}`, r.status)
   return data as T
 }
 
@@ -31,4 +41,17 @@ export const api = {
   removeLabel: (name: string) => call<{ meta: Meta }>('DELETE', `/api/vocab/${encodeURIComponent(name)}`),
   apply: () => call<ApplyResult>('POST', '/api/apply'),
   exportAll: (zip: boolean) => call<ExportResult>('POST', '/api/export', { zip }),
+
+  workspaces: () => call<WorkspaceStatus>('GET', '/api/workspaces'),
+  /** `out` and `name` default to "<photos>-sorted" next to the photos, and the folder's name */
+  addWorkspace: (photos: string, out?: string, name?: string) =>
+    call<{ workspace: Workspace; status: WorkspaceStatus }>('POST', '/api/workspaces', { photos, out, name }),
+  openWorkspace: (id: number) => call<WorkspaceStatus>('POST', `/api/workspaces/${id}/open`),
+  renameWorkspace: (id: number, name: string) => call<WorkspaceStatus>('PUT', `/api/workspaces/${id}`, { name }),
+  forgetWorkspace: (id: number) => call<WorkspaceStatus>('DELETE', `/api/workspaces/${id}`),
+  /** run moosevision on the open workspace (in the background; see `job` in the status) */
+  sort: () => call<WorkspaceStatus>('POST', '/api/sort'),
+  stopSort: () => call<WorkspaceStatus>('POST', '/api/sort/stop'),
+  /** the folders in a folder (home when no path) */
+  folder: (path?: string) => call<FolderListing>('GET', `/api/fs${path ? `?path=${encodeURIComponent(path)}` : ''}`),
 }
