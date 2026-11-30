@@ -2,6 +2,7 @@
 // The workspaces: a photos folder and the output folder it's sorted into. Open one to review it,
 // or pick a new photos folder.
 import { computed, onMounted, ref } from 'vue'
+import { stamp } from '../timefmt'
 import FolderPicker from '../components/FolderPicker.vue'
 import { addWorkspace, forgetWorkspace, loadWorkspaces, openWorkspace, renameWorkspace, setWorkspaceOutput, store } from '../store'
 import type { FolderListing, Workspace } from '../types'
@@ -74,7 +75,7 @@ function forget(w: Workspace) {
     forgetWorkspace(w.id)
 }
 
-const when = (t: string | null) => (t ? t.replace('T', ' ').slice(0, 16) : 'never')
+const when = (t: string | null) => (t ? stamp(t) : 'never')
 const folders = (w: Workspace) => w.photos.split(';')
 
 onMounted(() => {

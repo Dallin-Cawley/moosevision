@@ -8,6 +8,7 @@ import { thumbUrl } from '../api'
 import LabelPicker from '../components/LabelPicker.vue'
 import { arrange, counts, eventParts, folderGroups, fromQuery, groupKey, lookReason, needsLook, NO_FILTERS, toQuery, UNSURE, verified, type Filters } from '../filters'
 import { setLabels, store } from '../store'
+import { clockText, stamp } from '../timefmt'
 import type { Photo } from '../types'
 
 const route = useRoute()
@@ -70,7 +71,7 @@ const groups = computed(() => {
   }
   return out
 })
-const clock = (t: string | null) => (t ? t.slice(11, 16) : '')
+const clock = (t: string | null) => (t ? clockText(t.slice(11, 16)) : '')
 const day = (t: string | null) => (t ? t.slice(0, 10) : '')
 const more = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | undefined
@@ -184,7 +185,9 @@ const badge = (p: Photo) =>
       : needsLook(p)
         ? { text: 'look', cls: 'look', title: lookReason(p) }
         : null
-const time = (p: Photo) => (p.taken ? p.taken.replace('T', ' ') : 'no capture time')
+const time = (p: Photo) => (p.taken ? stamp(p.taken, true) : 'no capture time')
+/** a tile's short time: "08-24 18:57" (or "08-24 6:57 PM") */
+const shortTime = (p: Photo) => (p.taken ? `${p.taken.slice(5, 10)} ${clockText(p.taken.slice(11, 16))}` : 'no capture time')
 const file = (p: Photo) => p.rel.split('/').at(-1)
 </script>
 
@@ -259,11 +262,11 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
     <section class="group">
       <header v-if="g.folder !== null" class="event">
         <template v-if="eventParts(g.folder)">
-          <strong>{{ eventParts(g.folder)!.start.slice(0, 16) }}</strong>
+          <strong>{{ eventParts(g.folder)!.start.slice(0, 10) }} {{ clockText(eventParts(g.folder)!.start.slice(11, 16)) }}</strong>
           <span v-if="day(groupInfo.get(g.key)?.last ?? null) !== day(groupInfo.get(g.key)?.first ?? null)" class="hint">
             – {{ day(groupInfo.get(g.key)?.last ?? null) }} {{ clock(groupInfo.get(g.key)?.last ?? null) }}
           </span>
-          <span v-else-if="clock(groupInfo.get(g.key)?.last ?? null) !== eventParts(g.folder)!.start.slice(11, 16)" class="hint">
+          <span v-else-if="clock(groupInfo.get(g.key)?.last ?? null) !== clockText(eventParts(g.folder)!.start.slice(11, 16))" class="hint">
             – {{ clock(groupInfo.get(g.key)?.last ?? null) }}
           </span>
           <span class="labels">
@@ -302,7 +305,7 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
         <span class="labels">
           <span v-for="l in p.labels" :key="l" class="chip" :class="{ manual: verified(p) }">{{ l }}</span>
         </span>
-        <span class="caption"><span>{{ file(p) }}</span><span>{{ time(p).slice(5, 16) }}</span></span>
+        <span class="caption"><span>{{ file(p) }}</span><span>{{ shortTime(p) }}</span></span>
       </button>
       </div>
     </section>

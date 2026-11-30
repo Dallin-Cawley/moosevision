@@ -1,6 +1,7 @@
 // Which photos the grid shows, and the order you step through them in. Kept in the URL query,
 // so a view survives a reload and the label page steps through the same list.
 
+import { clock, clockText } from './timefmt'
 import type { Photo } from './types'
 
 /** verified: a person confirmed or set the photo's labels; unverified: the model's labels, or none yet */
@@ -159,28 +160,29 @@ export function counts(photos: Photo[], f: Filters, key: 'site' | 'label' | 'fol
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-/** A folder for people: `2024-08-24_185702_dog-wild_canid-deer` → "Aug 24, 18:57 — dog, wild canid, deer". */
-export function folderLabel(folder: string): string {
+/** A folder for people: `2024-08-24_185702_dog-wild_canid-deer` → "Aug 24, 18:57 — dog, wild canid, deer"
+ * (12-hour: "Aug 24, 6:57 PM — …"). */
+export function folderLabel(folder: string, h24 = clock.h24): string {
   if (folder === UNSURE) return 'Unsure (an animal, not named)'
   const e = eventParts(folder)
   if (!e) return folder
   const month = MONTHS[Number(e.start.slice(5, 7)) - 1]?.slice(0, 3) ?? e.start.slice(5, 7)
   const animals = e.animals.map((a) => a.replace(/_/g, ' ')).join(', ')
-  return `${month} ${Number(e.start.slice(8, 10))}, ${e.start.slice(11, 16)} — ${animals}`
+  return `${month} ${Number(e.start.slice(8, 10))}, ${clockText(e.start.slice(11, 16), false, h24)} — ${animals}`
 }
 
 /**
  * The folder filter's choices, readable and in time order, grouped by month ("August 2024"):
  * `unsure` first (in a group of its own, '').
  */
-export function folderGroups(options: [string, number][]): { month: string; options: { value: string; label: string; n: number }[] }[] {
+export function folderGroups(options: [string, number][], h24 = clock.h24): { month: string; options: { value: string; label: string; n: number }[] }[] {
   const out: { month: string; options: { value: string; label: string; n: number }[] }[] = []
   const sorted = [...options].sort((a, b) => (a[0] === UNSURE ? -1 : b[0] === UNSURE ? 1 : a[0].localeCompare(b[0])))
   for (const [value, n] of sorted) {
     const e = eventParts(value)
     const month = e ? `${MONTHS[Number(e.start.slice(5, 7)) - 1]} ${e.start.slice(0, 4)}` : ''
     if (out.at(-1)?.month !== month || !out.length) out.push({ month, options: [] })
-    out.at(-1)!.options.push({ value, label: folderLabel(value), n })
+    out.at(-1)!.options.push({ value, label: folderLabel(value, h24), n })
   }
   return out
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { verified } from '../filters'
+import { clock, toggleClock } from '../timefmt'
 import { applyToFolders, currentWorkspace, exportAll, startSort, store } from '../store'
 
 const zip = ref(false)
@@ -32,6 +33,14 @@ function onExport() {
 <template>
   <header class="bar">
     <RouterLink to="/" class="brand">moose-review</RouterLink>
+    <button
+      class="clock"
+      :aria-pressed="!clock.h24"
+      :title="clock.h24 ? 'Times in 24-hour form (18:57): click for 12-hour (6:57 PM)' : 'Times in 12-hour form (6:57 PM): click for 24-hour (18:57)'"
+      @click="toggleClock"
+    >
+      {{ clock.h24 ? '24h' : '12h' }}
+    </button>
     <RouterLink to="/workspaces" class="ws" :title="workspace ? `${workspace.photos}\n→ ${workspace.out}\nSwitch workspace` : 'Pick a workspace'">
       {{ workspace ? workspace.name : 'Pick a workspace' }} <span aria-hidden="true">▾</span>
     </RouterLink>
@@ -80,6 +89,7 @@ function onExport() {
   background: var(--card); max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ws:hover { border-color: var(--accent); }
+.clock { padding: 3px 8px; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 3.4em; }
 .progress { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
 .track { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .track div { height: 100%; background: var(--accent); transition: width .2s; }

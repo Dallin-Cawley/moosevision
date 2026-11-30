@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { imageUrl } from '../api'
 import LabelPicker from '../components/LabelPicker.vue'
+import { stamp } from '../timefmt'
 import { arrange, corrected, fromQuery, lookReason, needsLook, toQuery } from '../filters'
 import { labelForKey, order } from '../labels'
 import { setLabels, store } from '../store'
@@ -139,7 +140,7 @@ watch(() => props.id, () => (imgError.value = false))
           <button title="Next (→)" @click="step(1)">›</button>
         </div>
         <div class="path">{{ photo.rel }}</div>
-        <div class="hint">{{ photo.taken ? photo.taken.replace('T', ' ') : 'No capture time: it can’t be sorted into an event' }}</div>
+        <div class="hint">{{ photo.taken ? stamp(photo.taken, true) : 'No capture time: it can’t be sorted into an event' }}</div>
         <div class="hint">
           Folder: <code>{{ photo.folder ?? 'none (no animal)' }}</code>
           <span v-if="!photo.applied" class="warn"> · not applied yet</span>

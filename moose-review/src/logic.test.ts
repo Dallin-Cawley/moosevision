@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { arrange, corrected, counts, eventParts, folderGroups, folderLabel, fromQuery, needsLook, select, toQuery, NO_FILTERS } from './filters'
 import { labelForKey, order, toggle } from './labels'
+import { clockText, stamp } from './timefmt'
 import type { Photo } from './types'
 
 const VOCAB = ['moose', 'deer', 'elk', 'human', 'dog', 'wild_canid', 'cougar', 'turkey', 'unidentified', 'no_animal', 'bobcat']
@@ -98,8 +99,9 @@ describe('event grouping', () => {
 
 describe('folder names for people', () => {
   it('reads an event folder as date, time and animals', () => {
-    expect(folderLabel('2024-08-24_185702_dog-wild_canid-deer')).toBe('Aug 24, 18:57 — dog, wild canid, deer')
-    expect(folderLabel('2025-02-03_070500_moose')).toBe('Feb 3, 07:05 — moose')
+    expect(folderLabel('2024-08-24_185702_dog-wild_canid-deer', true)).toBe('Aug 24, 18:57 — dog, wild canid, deer')
+    expect(folderLabel('2024-08-24_185702_dog-wild_canid-deer', false)).toBe('Aug 24, 6:57 PM — dog, wild canid, deer')
+    expect(folderLabel('2025-02-03_070500_moose', true)).toBe('Feb 3, 07:05 — moose')
     expect(folderLabel('unsure')).toBe('Unsure (an animal, not named)')
     expect(folderLabel('something-else')).toBe('something-else')
   })
@@ -115,5 +117,17 @@ describe('folder names for people', () => {
       ['August 2024', ['2024-08-23_102203_human', '2024-08-24_193131_deer']],
       ['September 2024', ['2024-09-19_180041_unidentified']],
     ])
+  })
+})
+
+describe('24-hour and 12-hour times', () => {
+  it('formats either way', () => {
+    expect(clockText('18:57', false, true)).toBe('18:57')
+    expect(clockText('18:57', false, false)).toBe('6:57 PM')
+    expect(clockText('00:05', false, false)).toBe('12:05 AM')
+    expect(clockText('12:00', false, false)).toBe('12:00 PM')
+    expect(clockText('07:05:09', true, false)).toBe('7:05:09 AM')
+    expect(stamp('2024-08-24T18:57:02', true, true)).toBe('2024-08-24 18:57:02')
+    expect(stamp('2024-08-24T18:57:02', false, false)).toBe('2024-08-24 6:57 PM')
   })
 })
