@@ -70,15 +70,17 @@ function onExport() {
         {{ store.busy === 'apply' ? 'Applying…' : 'Apply to folders' }}
       </button>
       <span class="export">
-        <button :disabled="!!store.busy || sorting" @click="onExport">
-          {{ store.busy === 'export' ? 'Exporting…' : 'Export with labels' }}
-        </button>
+        <span class="with-pill">
+          <button :disabled="!!store.busy || sorting" @click="onExport">
+            {{ store.busy === 'export' ? 'Exporting…' : 'Export with labels' }}
+          </button>
+          <InfoPill label="About Export with labels">
+            <p><strong>Export with labels</strong> makes the event folders real copies of your photos, each with its labels written into it as keywords (XMP), so Lightroom, digiKam and other photo apps can search them.</p>
+            <p>Label changes not in the folders yet are applied first. Your original photos are never changed, and <code>unsure/</code> stays as links.</p>
+            <p><strong>zip</strong> also packs the result into one <code>.zip</code> file next to the output folder, for sharing. Export again after changing labels: the copies are made afresh.</p>
+          </InfoPill>
+        </span>
         <label class="hint"><input v-model="zip" type="checkbox" /> zip</label>
-        <InfoPill label="About Export with labels">
-          <p><strong>Export with labels</strong> makes the event folders real copies of your photos, each with its labels written into it as keywords (XMP), so Lightroom, digiKam and other photo apps can search them.</p>
-          <p>Label changes not in the folders yet are applied first. Your original photos are never changed, and <code>unsure/</code> stays as links.</p>
-          <p><strong>zip</strong> also packs the result into one <code>.zip</code> file next to the output folder, for sharing. Export again after changing labels: the copies are made afresh.</p>
-        </InfoPill>
       </span>
     </template>
   </header>
@@ -100,5 +102,8 @@ function onExport() {
 .track { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .track div { height: 100%; background: var(--accent); transition: width .2s; }
 .export { display: inline-flex; align-items: center; gap: 6px; }
+/* the (i) sits on the button's bottom-right corner */
+.with-pill { position: relative; display: inline-flex; margin-right: 6px; }
+.with-pill > .info { position: absolute; right: -7px; bottom: -7px; background: var(--card); }
 .count { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
 </style>
