@@ -59,13 +59,8 @@ function onExport() {
           {{ sorting ? 'Sorting…' : 'Run moosevision' }}<span v-if="unlabelled && !sorting" class="count">{{ unlabelled.toLocaleString() }}</span>
         </button>
         <InfoPill label="About Run moosevision">
-          <p>
-            <strong>Run moosevision</strong> labels the photos that don't have labels yet: it finds the animals and people in each
-            one and names the species{{ store.ws?.engine ? (store.ws.engine.gpu ? ', on the GPU' : ', on the CPU, which is slow') : '' }}.
-            The number on the button is how many photos that is{{ unlabelled ? '' : ': none now, so it only files them' }}.
-          </p>
-          <p>Then every photo is filed into event folders, as <strong>Apply to folders</strong> does. Verified photos keep their labels.</p>
-          <p>It runs in the background with a progress bar; <strong>Stop</strong> keeps the photos labelled so far. Labels can't be changed while it runs. Photos added to the folder later are picked up by the next run.</p>
+          <p>Labels new photos{{ store.ws?.engine && !store.ws.engine.gpu ? ' (on the CPU: slow)' : '' }}, then files all photos into event folders.</p>
+          <p>Verified photos keep their labels. You can stop it anytime.</p>
         </InfoPill>
       </span>
       <span class="with-pill">
@@ -73,16 +68,8 @@ function onExport() {
           {{ store.busy === 'apply' ? 'Applying…' : 'Apply to folders' }}
         </button>
         <InfoPill label="About Apply to folders">
-          <p>
-            <strong>Apply to folders</strong> re-sorts the event folders from the labels as they are now, after you verify or change
-            some: photos move to the events their labels make, events are renamed after their animals. <code>events.csv</code> and
-            <code>results.jsonl</code> are rewritten too. No models run, so it takes seconds.
-          </p>
-          <p>
-            It's needed only when the folders are behind the labels: the header then says how many changes are waiting, and those
-            photos have an orange outline (and "not applied" in their event's heading).
-          </p>
-          <p>The event folders hold links to your photos: the originals aren't moved or changed. <strong>Export with labels</strong> makes real copies.</p>
+          <p>Updates the event folders to match your label changes. No models run.</p>
+          <p>Your photos aren't moved or changed.</p>
         </InfoPill>
       </span>
       <span class="export">
@@ -91,9 +78,8 @@ function onExport() {
             {{ store.busy === 'export' ? 'Exporting…' : 'Export with labels' }}
           </button>
           <InfoPill label="About Export with labels">
-            <p><strong>Export with labels</strong> makes the event folders real copies of your photos, each with its labels written into it as keywords (XMP), so Lightroom, digiKam and other photo apps can search them.</p>
-            <p>Label changes not in the folders yet are applied first. Your original photos are never changed, and <code>unsure/</code> stays as links.</p>
-            <p><strong>zip</strong> also packs the result into one <code>.zip</code> file next to the output folder, for sharing. Export again after changing labels: the copies are made afresh.</p>
+            <p>Copies the event folders with each photo's labels saved inside it, so photo apps can search them.</p>
+            <p>Your originals aren't changed. <strong>zip</strong> also makes one file to share.</p>
           </InfoPill>
         </span>
         <label class="hint"><input v-model="zip" type="checkbox" /> zip</label>

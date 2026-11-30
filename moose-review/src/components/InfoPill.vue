@@ -18,7 +18,7 @@ defineProps<{ label?: string }>()
 }
 .info:hover, .info:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
 .tip {
-  display: none; position: absolute; top: calc(100% + 8px); right: -8px; z-index: 40; width: min(340px, 80vw);
+  display: none; position: absolute; top: calc(100% + 8px); right: -8px; z-index: 40; width: max-content; max-width: min(280px, 80vw);
   font: 13px/1.45 system-ui, sans-serif; color: var(--fg); text-align: left; cursor: auto;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .2);
 }
