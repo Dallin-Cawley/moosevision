@@ -7,7 +7,7 @@ Sort trail-camera photos by the animals in them, then check and correct the labe
 | [`moosevision-rs/`](moosevision-rs) | `moosevision`, a single Rust program: `sort` labels photos with MegaDetector + BioCLIP and places them into event folders; `serve` is the API behind moose-review |
 | [`moose-review/`](moose-review) | the review app (Vue + Vite): every photo as a thumbnail, labelling by hand, re-sorting the folders from your labels, and exporting them with the labels as XMP keywords |
 | [`moosevision-ml/`](moosevision-ml) | the Python research code (training, Label Studio export, the original sorter), and where the models come from |
-| `install.sh` | sets it all up and starts it (see below) |
+| `install.sh`, `start.sh` | set it up, then start it (see below) |
 | `scripts/` | the steps on their own: `install-models.sh` (the models), `detect-gpu.sh` (the GPU) |
 | `docker-compose.yml` | runs it all; `docker-compose.intel-gpu.yml` adds an Intel GPU |
 | [`docs/GPU.md`](docs/GPU.md) | which GPUs work, and how to bring up another one |
@@ -19,14 +19,25 @@ Needs Docker (Engine with the Compose plugin) and git. On Linux:
 ```bash
 git clone git@git.championtourney.com:/timmy2654/moosevision.git
 cd moosevision
-./install.sh          # asks for your photos and output folders; or --photos DIR --output DIR
+./install.sh    # set up: asks for your photos and output folders (or --photos DIR --output DIR)
+./start.sh      # start it: http://localhost:8765
 ```
 
-`install.sh` checks Docker, writes `.env` (your folders, your user, one output tree per camera site if
-there are `Site N` folders), finds the GPU (`scripts/detect-gpu.sh`), makes the models
-(`scripts/install-models.sh`, about 900 MB, once), builds and starts the app, and shows where the
-models run. Then open http://localhost:8765. Run it again after pulling changes: it only does what's
-missing. `--cpu` skips the GPU, `--no-start` sets up without starting, `--help` for the rest.
+`install.sh` only sets up; it starts nothing. It checks Docker, writes `.env` (your folders, your user,
+one output tree per camera site if there are `Site N` folders), finds the GPU
+(`scripts/detect-gpu.sh`), and makes the models (`scripts/install-models.sh`, about 900 MB, once).
+Run it again after pulling changes: it only does what's missing. `--cpu` skips the GPU, `--help` for
+the rest.
+
+`start.sh` runs `docker compose up -d --build` (the first time builds the images; after pulling changes,
+only what changed), waits until the app answers, and says where the models run (GPU or CPU).
+`./start.sh --logs` then follows the backend's log. Stop with `docker compose down`. It checks the
+setup first and says to run `install.sh` if something's missing. Already running with nothing changed,
+it leaves the app as it is; it won't restart it while moosevision is labelling photos (`--force` does).
+
+A plain `docker compose up -d --build` restarts the app even when nothing changed: Docker's build
+attestations differ every build. `start.sh` turns them off (`BUILDX_NO_DEFAULT_ATTESTATIONS=1`); do the
+same to get that with Compose directly.
 
 ## Docker
 

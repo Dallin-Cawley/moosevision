@@ -104,7 +104,7 @@ Then the project needs a CUDA image and compose file, following the Intel ones:
    `files=docker-compose.yml:docker-compose.nvidia-gpu.yml` when `docker info` lists the `nvidia`
    runtime.
 
-Then `./install.sh` and `doctor` should say `GPU: device 0 via CUDA`.
+Then `./install.sh`, `docker compose up -d --build`, and `doctor` should say `GPU: device 0 via CUDA`.
 
 ## AMD (to set up)
 
