@@ -101,7 +101,10 @@ function open(p: Photo) {
   router.push({ name: 'photo', params: { id: p.id }, query: route.query })
 }
 
+/** A click on a tile: on its circle (or with Ctrl/⌘/Shift, or while photos are selected) it selects;
+ * otherwise it opens the photo. Shift extends from the last photo selected. */
 function onTile(e: MouseEvent, p: Photo) {
+  const onCircle = !!(e.target as HTMLElement).closest('.tick')
   const list = shown.value
   if (e.shiftKey && anchor.value !== null) {
     const a = list.findIndex((x) => x.id === anchor.value)
@@ -113,7 +116,7 @@ function onTile(e: MouseEvent, p: Photo) {
       return
     }
   }
-  if (e.ctrlKey || e.metaKey || e.shiftKey || selected.value.size) {
+  if (onCircle || e.ctrlKey || e.metaKey || e.shiftKey || selected.value.size) {
     const next = new Set(selected.value)
     if (next.has(p.id)) next.delete(p.id)
     else next.add(p.id)
@@ -301,7 +304,7 @@ const file = (p: Photo) => p.rel.split('/').at(-1)
       >
         <img :src="thumbUrl(p)" loading="lazy" decoding="async" alt="" />
         <span v-if="badge(p)" class="badge" :class="badge(p)!.cls" :title="badge(p)!.title">{{ badge(p)!.text }}</span>
-        <span class="tick" aria-hidden="true">{{ selected.has(p.id) ? '✓' : '' }}</span>
+        <span class="tick" aria-hidden="true" :title="selected.has(p.id) ? 'Deselect' : 'Select'">{{ selected.has(p.id) ? '✓' : '' }}</span>
         <span class="labels">
           <span v-for="l in p.labels" :key="l" class="chip" :class="{ manual: verified(p) }">{{ l }}</span>
         </span>
@@ -365,8 +368,11 @@ button.small { padding: 2px 8px; font-size: 12px; }
 .badge.none, .badge.look { background: #a3471b; }
 .tick {
   position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-  background: rgba(0, 0, 0, .45); border: 1.5px solid #fff; color: #fff; font-size: 12px; opacity: 0;
+  background: rgba(0, 0, 0, .45); border: 1.5px solid #fff; color: #fff; font-size: 12px; opacity: 0; cursor: pointer;
 }
+/* a bigger target than the circle itself */
+.tick::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
+.tick:hover { background: rgba(0, 0, 0, .7); }
 .tile:hover .tick, .tile.selected .tick { opacity: 1; }
 .tile.selected .tick { background: var(--sel); border-color: var(--sel); }
 .labels { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 0; min-height: 26px; }

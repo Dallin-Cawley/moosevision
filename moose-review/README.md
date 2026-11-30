@@ -92,7 +92,8 @@ verified or not), state (**unverified** or **verified**), event folder, file nam
   than seeing it here (smoothing, carry-over, event consensus), or it has no result.
 - **not applied**: photos whose folders change when you apply.
 
-Click a photo to label it. **Ctrl/⌘-click** selects photos (**Shift-click** a range). A bar then
+Click a photo to label it. Its **circle** (top left, on hover), or **Ctrl/⌘-click**, selects it
+(**Shift-click** a range); while photos are selected, a click selects too. A bar then
 appears to give all of them the same labels, or to drop your labels on them.
 
 ## Labelling a photo
