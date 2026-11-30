@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { verified } from '../filters'
+import InfoPill from './InfoPill.vue'
 import { clock, toggleClock } from '../timefmt'
 import { applyToFolders, currentWorkspace, exportAll, startSort, store } from '../store'
 
@@ -69,10 +70,15 @@ function onExport() {
         {{ store.busy === 'apply' ? 'Applying…' : 'Apply to folders' }}
       </button>
       <span class="export">
-        <button :disabled="!!store.busy || sorting" title="Copies of the event folders with the labels embedded as XMP keywords" @click="onExport">
+        <button :disabled="!!store.busy || sorting" @click="onExport">
           {{ store.busy === 'export' ? 'Exporting…' : 'Export with labels' }}
         </button>
         <label class="hint"><input v-model="zip" type="checkbox" /> zip</label>
+        <InfoPill label="About Export with labels">
+          <p><strong>Export with labels</strong> makes the event folders real copies of your photos, each with its labels written into it as keywords (XMP), so Lightroom, digiKam and other photo apps can search them.</p>
+          <p>Label changes not in the folders yet are applied first. Your original photos are never changed, and <code>unsure/</code> stays as links.</p>
+          <p><strong>zip</strong> also packs the result into one <code>.zip</code> file next to the output folder, for sharing. Export again after changing labels: the copies are made afresh.</p>
+        </InfoPill>
       </span>
     </template>
   </header>
