@@ -568,7 +568,8 @@ fn joined(inputs: &[PathBuf]) -> String {
     inputs.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join(";")
 }
 
-/// Where a new workspace's output goes unless you say: a folder next to the photos.
+/// Where a new workspace's output goes unless you say, for photos outside the configured photos
+/// folder: a folder next to the photos (see `Server::default_out`).
 pub fn default_out(photos: &FsPath) -> PathBuf {
     let name = photos.file_name().map_or("photos".into(), |n| n.to_string_lossy().into_owned());
     photos.parent().unwrap_or(photos).join(format!("{name}-sorted"))
@@ -577,6 +578,35 @@ pub fn default_out(photos: &FsPath) -> PathBuf {
 impl Server {
     pub fn new(base: SortArgs, db: Db, db_path: PathBuf) -> Server {
         Server { base, db: Arc::new(std::sync::Mutex::new(db)), db_path, ws: Default::default() }
+    }
+
+    /// Where a new workspace's output goes unless you say. Photos inside the configured photos folder
+    /// (MOOSEVISION_INPUT) go to the same place inside its output folder: `Site 1` of it to `<out>/Site 1`,
+    /// which is where the whole folder's per-site sort puts that site, so both share its labels. (In
+    /// Docker the photos are mounted read-only, so a folder next to them can't be written.) Others: next
+    /// to the photos.
+    fn default_out(&self, photos: &FsPath) -> PathBuf {
+        for root in &self.base.inputs {
+            if let Ok(rel) = photos.strip_prefix(root) {
+                return self.base.out.join(rel);
+            }
+        }
+        default_out(photos)
+    }
+
+    /// The app must be able to write the output folder (labels, event folders, thumbnails): make it if
+    /// it's missing, and try writing a file there.
+    fn check_writable(&self, out: &FsPath) -> Result<(), ApiError> {
+        let probe = out.join(format!(".moosevision-write-test-{}", std::process::id()));
+        let tried = std::fs::create_dir_all(out).and_then(|_| std::fs::write(&probe, b"")).and_then(|_| std::fs::remove_file(&probe));
+        tried.map_err(|e| {
+            let hint = if self.base.inputs.is_empty() {
+                String::new()
+            } else {
+                format!(" Pick an output folder inside {} (in Docker, the photos are mounted read-only and only that folder can be written).", self.base.out.display())
+            };
+            ApiError::bad(format!("can't write to the output folder {}: {e}.{hint}", out.display()))
+        })
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Db> {
@@ -676,6 +706,10 @@ impl Server {
     /// Sort the open workspace's photos in the background, running the models where needed.
     /// Afterwards the workspace is opened again, so the app shows the new labels.
     fn sort(self: &Arc<Server>) -> Api<()> {
+        // a run writes labels.jsonl and the event folders: say now if it couldn't, not after loading the models
+        if let Some(app) = self.current() {
+            self.check_writable(&app.args.out)?;
+        }
         let tracker = Arc::new(Tracker::default());
         let (id, app) = {
             let mut st = self.state();
@@ -762,6 +796,19 @@ struct NewWorkspace {
     name: Option<String>,
 }
 
+/// A workspace's output folder: not the photos (or around them), a folder, and writable.
+fn check_out(server: &Server, photos: &FsPath, out: PathBuf) -> Result<PathBuf, ApiError> {
+    let out = if out.exists() { resolved(&out) } else { out };
+    if photos.starts_with(&out) {
+        return Err(ApiError::bad("the output folder can't be the photos folder or contain it"));
+    }
+    if out.exists() && !out.is_dir() {
+        return Err(ApiError::bad(format!("{} is a file, not a folder", out.display())));
+    }
+    server.check_writable(&out)?;
+    Ok(out)
+}
+
 fn absolute_dir(raw: &str, what: &str) -> Result<PathBuf, ApiError> {
     let p = PathBuf::from(raw.trim());
     if !p.is_absolute() {
@@ -778,15 +825,9 @@ async fn add_workspace(State(server): State<Arc<Server>>, Json(body): Json<NewWo
     let photos = resolved(&photos);
     let out = match body.out.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
         Some(o) => absolute_dir(o, "output folder")?,
-        None => default_out(&photos),
+        None => server.default_out(&photos),
     };
-    let out = if out.exists() { resolved(&out) } else { out };
-    if photos.starts_with(&out) {
-        return Err(ApiError::bad("the output folder can't be the photos folder or contain it"));
-    }
-    if out.exists() && !out.is_dir() {
-        return Err(ApiError::bad(format!("{} is a file, not a folder", out.display())));
-    }
+    let out = check_out(&server, &photos, out)?;
     // one camera, or several "Site N" folders: then each site is sorted on its own
     let (p, o) = (photos.clone(), out.clone());
     let sites = tokio::task::spawn_blocking(move || {
@@ -810,17 +851,41 @@ async fn open_workspace(State(server): State<Arc<Server>>, Path(id): Path<i64>) 
 }
 
 #[derive(Deserialize)]
-struct RenameBody {
-    name: String,
+struct WorkspaceEdit {
+    name: Option<String>,
+    /// another output folder; the workspace is opened again if it's open
+    out: Option<String>,
 }
 
-async fn rename_workspace(State(server): State<Arc<Server>>, Path(id): Path<i64>, Json(body): Json<RenameBody>) -> Api<Json<Value>> {
-    let name = body.name.trim();
-    if name.is_empty() {
-        return Err(ApiError::bad("give the workspace a name"));
+async fn edit_workspace(State(server): State<Arc<Server>>, Path(id): Path<i64>, Json(body): Json<WorkspaceEdit>) -> Api<Json<Value>> {
+    let w = server.db().workspace(id)?.ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("no workspace {id}")))?;
+    if let Some(name) = &body.name {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ApiError::bad("give the workspace a name"));
+        }
+        server.db().rename_workspace(id, name)?;
     }
-    if !server.db().rename_workspace(id, name)? {
-        return Err(ApiError(StatusCode::NOT_FOUND, format!("no workspace {id}")));
+    if let Some(out) = &body.out {
+        let out = absolute_dir(out, "output folder")?;
+        let busy = {
+            let st = server.state();
+            st.job.as_ref().is_some_and(|j| j.ended.is_none() && j.workspace == id) || st.opening.as_ref().is_some_and(|o| o.id == id && o.error.is_none())
+        };
+        if busy {
+            return Err(ApiError(StatusCode::CONFLICT, "it's being opened or sorted; wait for it".into()));
+        }
+        let inputs = w.inputs();
+        let out = tokio::task::spawn_blocking({
+            let server = server.clone();
+            move || inputs.iter().try_fold(out, |out, p| check_out(&server, p, out))
+        })
+        .await??;
+        server.db().set_out(id, &out).map_err(|e| ApiError(StatusCode::CONFLICT, format!("{e:#}")))?;
+        // the open workspace now reads and writes the new folder
+        if server.state().current.as_ref().is_some_and(|(c, _)| *c == id) {
+            server.open(id)?;
+        }
     }
     Ok(Json(server.status()?))
 }
@@ -868,7 +933,7 @@ struct FsQuery {
 
 /// The folders in a folder, for picking a workspace's photos and output folder. Names only:
 /// nothing is read from the files.
-async fn list_folder(Query(q): Query<FsQuery>) -> Api<Json<Value>> {
+async fn list_folder(State(server): State<Arc<Server>>, Query(q): Query<FsQuery>) -> Api<Json<Value>> {
     let raw = q.path.filter(|p| !p.trim().is_empty()).or_else(|| std::env::var("HOME").ok()).unwrap_or_else(|| "/".into());
     let path = absolute_dir(&raw, "folder")?;
     let listing = tokio::task::spawn_blocking(move || -> Api<Value> {
@@ -889,7 +954,7 @@ async fn list_folder(Query(q): Query<FsQuery>) -> Api<Json<Value>> {
             }
         }
         dirs.sort_by_key(|d| d.to_lowercase());
-        Ok(json!({"path": path, "parent": path.parent(), "dirs": dirs, "images": images, "default_out": default_out(&path)}))
+        Ok(json!({"path": path, "parent": path.parent(), "dirs": dirs, "images": images, "default_out": server.default_out(&path)}))
     })
     .await??;
     Ok(Json(listing))
@@ -1046,7 +1111,7 @@ async fn export(Current(app): Current, body: Option<Json<ExportBody>>) -> Api<Js
 pub fn router(server: Arc<Server>, web: Option<&FsPath>) -> Router {
     let api = Router::new()
         .route("/api/workspaces", get(workspaces).post(add_workspace))
-        .route("/api/workspaces/{id}", put(rename_workspace).delete(remove_workspace))
+        .route("/api/workspaces/{id}", put(edit_workspace).delete(remove_workspace))
         .route("/api/workspaces/{id}/open", post(open_workspace))
         .route("/api/fs", get(list_folder))
         .route("/api/sort", post(start_sort))
@@ -1444,6 +1509,64 @@ mod tests {
         tracker.request_stop();
         let err = run_with(&app.args, RunOpts { allow_models: true, verbose: false, track: Some(&tracker) }).err().unwrap();
         assert_eq!(err.to_string(), STOPPED);
+    }
+
+    /// Output folders must be writable (in Docker the photos are read-only): a folder inside the
+    /// configured photos folder defaults to the same place in its output folder; a read-only output
+    /// is refused when the workspace is made, changed or sorted, and can be changed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn output_folders_must_be_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = resolved(dir.path()).join("cams");
+        std::fs::create_dir_all(root.join("Site 1")).unwrap();
+        std::fs::write(root.join("Site 1/a.jpg"), jpeg_taken("2024:10:08 18:14:50")).unwrap();
+        let models = dir.path().join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("manifest.json"), MANIFEST_JSON).unwrap();
+        let sorted = resolved(dir.path()).join("sorted");
+        let base = T::parse_from(["t", root.to_str().unwrap(), "-o", sorted.to_str().unwrap(), "--per-site", "--models", models.to_str().unwrap()]).s;
+        let server = Arc::new(Server::new(base, Db::in_memory().unwrap(), PathBuf::from(":memory:")));
+        let site1 = root.join("Site 1");
+        let readonly = resolved(dir.path()).join("readonly");
+        std::fs::create_dir_all(&readonly).unwrap();
+        std::fs::set_permissions(&readonly, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if std::fs::write(readonly.join("x"), b"").is_ok() {
+            return; // running as root: permissions don't stop anything, nothing to test
+        }
+
+        // the default for Site 1: where the whole folder's per-site sort puts it
+        let uri = format!("/api/fs?path={}", site1.display()).replace(' ', "%20");
+        let (_, v, _) = call(&server, "GET", &uri, None).await;
+        assert_eq!(v["default_out"], json!(sorted.join("Site 1")));
+
+        let (st, v, _) = call(&server, "POST", "/api/workspaces", Some(json!({"photos": site1, "out": readonly}))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("can't write to the output folder"), "{v}");
+        let (st, v, _) = call(&server, "POST", "/api/workspaces", Some(json!({"photos": site1}))).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let id = v["workspace"]["id"].clone();
+        assert_eq!(v["workspace"]["out"], json!(sorted.join("Site 1")));
+        assert!(sorted.join("Site 1").is_dir()); // made, and writable
+
+        // changing the output folder: refused when read-only, else saved
+        let (st, _, _) = call(&server, "PUT", &format!("/api/workspaces/{id}"), Some(json!({"out": readonly}))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let other = resolved(dir.path()).join("elsewhere");
+        let (st, v, _) = call(&server, "PUT", &format!("/api/workspaces/{id}"), Some(json!({"out": other}))).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["workspaces"][0]["out"], json!(other));
+
+        // a run checks before it starts
+        call(&server, "POST", &format!("/api/workspaces/{id}/open"), None).await;
+        settle(&server).await;
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (st, v, _) = call(&server, "POST", "/api/sort", None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        assert!(v["error"].as_str().unwrap().contains(&format!("inside {}", sorted.display())), "{v}");
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&readonly, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]

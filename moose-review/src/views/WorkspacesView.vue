@@ -3,7 +3,7 @@
 // or pick a new photos folder.
 import { computed, onMounted, ref } from 'vue'
 import FolderPicker from '../components/FolderPicker.vue'
-import { addWorkspace, forgetWorkspace, loadWorkspaces, openWorkspace, renameWorkspace, store } from '../store'
+import { addWorkspace, forgetWorkspace, loadWorkspaces, openWorkspace, renameWorkspace, setWorkspaceOutput, store } from '../store'
 import type { FolderListing, Workspace } from '../types'
 
 const ws = computed(() => store.ws)
@@ -55,6 +55,20 @@ async function rename(w: Workspace) {
   if (newName.value.trim() && newName.value.trim() !== w.name) await renameWorkspace(w.id, newName.value.trim())
   renaming.value = null
 }
+// changing a workspace's output folder
+const moving = ref<number | null>(null)
+const newOut = ref('')
+const browsingOut = ref(false)
+function startMove(w: Workspace) {
+  moving.value = w.id
+  newOut.value = w.out
+  browsingOut.value = false
+}
+async function move(w: Workspace) {
+  if (newOut.value.trim() && newOut.value.trim() !== w.out && !(await setWorkspaceOutput(w.id, newOut.value.trim()))) return
+  moving.value = null
+}
+
 function forget(w: Workspace) {
   if (confirm(`Forget the workspace "${w.name}"? Its photos, output folder and labels stay where they are; you can add it again later.`))
     forgetWorkspace(w.id)
@@ -104,7 +118,7 @@ onMounted(() => {
           <button type="button" @click="picking = 'out'">Browse…</button>
         </div>
         <span />
-        <span class="hint">Made when you first apply labels to folders. A new folder is fine.</span>
+        <span class="hint">Where the labels and event folders go. Made now if it's missing; it must be a folder you can write to.</span>
         <label for="ws-name">Name</label>
         <input id="ws-name" v-model="name" type="text" @input="nameEdited = true" />
         <span />
@@ -137,12 +151,29 @@ onMounted(() => {
           <dt>Photos</dt>
           <dd><code v-for="f in folders(w)" :key="f">{{ f }}</code></dd>
           <dt>Output</dt>
-          <dd><code>{{ w.out }}</code></dd>
+          <dd v-if="moving !== w.id"><code>{{ w.out }}</code></dd>
+          <dd v-else class="move">
+            <form class="row" @submit.prevent="move(w)">
+              <input v-model="newOut" type="text" class="grow" aria-label="Output folder" spellcheck="false" @keydown.esc="moving = null" />
+              <button type="button" @click="browsingOut = !browsingOut">Browse…</button>
+              <button type="submit" class="primary">Save</button>
+              <button type="button" @click="moving = null">Cancel</button>
+            </form>
+            <span class="hint">Its labels (labels.jsonl) and event folders are there: another folder starts without them.</span>
+            <FolderPicker
+              v-if="browsingOut"
+              :start="newOut.split('/').slice(0, -1).join('/') || undefined"
+              pick-label="Put the output here"
+              @pick="(l) => { newOut = l.path; browsingOut = false }"
+              @cancel="browsingOut = false"
+            />
+          </dd>
         </dl>
         <div v-if="ws.opening?.id === w.id && ws.opening.error" class="warn">Couldn't open it: {{ ws.opening.error }}</div>
         <div class="row">
           <span class="grow" />
           <button v-if="renaming !== w.id" @click="startRename(w)">Rename</button>
+          <button v-if="moving !== w.id" :disabled="!!store.ws?.job?.running" @click="startMove(w)">Change output…</button>
           <button :disabled="ws.opening?.id === w.id && busyOpening" @click="forget(w)">Forget</button>
           <RouterLink v-if="w.id === ws.current && !busyOpening" to="/"><button class="primary">Review photos</button></RouterLink>
           <button v-else class="primary" :disabled="busyOpening" @click="openWorkspace(w.id)">
@@ -171,5 +202,6 @@ p { margin: 0; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
 dt { color: var(--muted); }
 dd { margin: 0; display: flex; flex-direction: column; word-break: break-all; }
+dd.move { gap: 6px; word-break: normal; }
 a { text-decoration: none; }
 </style>

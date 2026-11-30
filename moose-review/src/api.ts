@@ -48,6 +48,8 @@ export const api = {
     call<{ workspace: Workspace; status: WorkspaceStatus }>('POST', '/api/workspaces', { photos, out, name }),
   openWorkspace: (id: number) => call<WorkspaceStatus>('POST', `/api/workspaces/${id}/open`),
   renameWorkspace: (id: number, name: string) => call<WorkspaceStatus>('PUT', `/api/workspaces/${id}`, { name }),
+  /** another output folder (checked: it must be writable); an open workspace is opened again */
+  setWorkspaceOutput: (id: number, out: string) => call<WorkspaceStatus>('PUT', `/api/workspaces/${id}`, { out }),
   forgetWorkspace: (id: number) => call<WorkspaceStatus>('DELETE', `/api/workspaces/${id}`),
   /** run moosevision on the open workspace (in the background; see `job` in the status) */
   sort: () => call<WorkspaceStatus>('POST', '/api/sort'),

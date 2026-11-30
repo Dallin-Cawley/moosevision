@@ -251,6 +251,18 @@ export async function renameWorkspace(id: number, name: string): Promise<void> {
   }
 }
 
+/** Point a workspace at another output folder. Returns false if it failed (and says why). */
+export async function setWorkspaceOutput(id: number, out: string): Promise<boolean> {
+  try {
+    store.ws = await api.setWorkspaceOutput(id, out)
+    void follow() // an open workspace is opened again
+    return true
+  } catch (e) {
+    notify(`Output folder not changed: ${(e as Error).message}`, true)
+    return false
+  }
+}
+
 export async function forgetWorkspace(id: number): Promise<void> {
   const wasOpen = store.ws?.current === id
   try {

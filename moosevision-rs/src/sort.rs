@@ -489,7 +489,7 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
                 match outcome {
                     Ok((pr, raw, cached)) => {
                         if let (false, false, Some(raw)) = (args.dry_run, cached, &raw) {
-                            store.append(&pr.key, &pr.sha, raw)?;
+                            store.append(&pr.key, &pr.sha, raw).with_context(|| format!("saving to {}", store.path.display()))?;
                         }
                         store.remember(pr.key.clone(), pr.sha.clone());
                         if let Some(m) = store.manual(&pr.sha) {
@@ -553,7 +553,7 @@ fn sort_photos(args: &SortArgs, images: &[PathBuf], out_dir: &Path, labels_path:
 
     if !args.dry_run {
         phase("placing photos in event folders", 0);
-        std::fs::create_dir_all(out_dir)?;
+        std::fs::create_dir_all(out_dir).with_context(|| format!("making {}", out_dir.display()))?;
         store.save(&labels, &shas)?;
         let mut placer = Placer::new(out_dir, &args.link_mode)?;
         for e in &events {

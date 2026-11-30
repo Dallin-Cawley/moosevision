@@ -165,6 +165,18 @@ impl Db {
         Ok(())
     }
 
+    /// Point a workspace at another output folder (its labels live there: labels.jsonl).
+    pub fn set_out(&self, id: i64, out: &Path) -> Result<bool> {
+        let w = self.workspace(id)?;
+        if let Some(w) = &w
+            && let Some(other) = self.find_workspace(&w.photos, out)?
+            && other.id != id
+        {
+            bail!("workspace {:?} already has these photos and this output folder", other.name);
+        }
+        Ok(self.conn.execute("UPDATE workspaces SET out = ?2 WHERE id = ?1", params![id, out.to_string_lossy()])? > 0)
+    }
+
     pub fn touch_workspace(&self, id: i64) -> Result<()> {
         self.conn.execute("UPDATE workspaces SET opened = ?2 WHERE id = ?1", params![id, now()])?;
         Ok(())
